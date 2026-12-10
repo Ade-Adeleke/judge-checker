@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "judge-checker"
+version = "0.0.1"
+description = "Check whether your LLM judge can be trusted, and correct the scores it produces. (Placeholder release; project in early development.)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Moshood Adekunjo" }]
+classifiers = [
+  "Development Status :: 1 - Planning",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Repository = "https://github.com/Ade-Adeleke/judge-checker"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/judge_checker"]
