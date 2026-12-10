@@ -18,8 +18,59 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
+dependencies = [
+  "numpy>=1.23",
+  "scipy>=1.9",
+  "pydantic>=2.0",
+  "typer>=0.9",
+]
+
+[project.optional-dependencies]
+llm = ["litellm"]
+html = ["jinja2"]
+inspect = []
+deepeval = []
+promptfoo = []
+mlflow = []
+dev = [
+  "pytest",
+  "pytest-cov",
+  "ruff",
+  "mypy",
+  "pre-commit",
+  "scikit-learn",
+  "statsmodels",
+  "krippendorff",
+]
+
 [project.urls]
 Repository = "https://github.com/Ade-Adeleke/judge-checker"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/judge_checker"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+python_version = "3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=judge_checker --cov-report=term-missing"
+
+[tool.coverage.run]
+branch = true
+source = ["judge_checker"]
