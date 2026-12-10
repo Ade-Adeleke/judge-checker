@@ -13,6 +13,10 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 - Pass rates corrected for the judge's error rate, with confidence intervals
 - Adapters for Inspect, DeepEval, Promptfoo and MLflow
 
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence
 
 Apache-2.0
