@@ -195,7 +195,6 @@ instead.
 | `--format md,json` | Which formats to produce (default `md`). Several formats need `--out`. |
 | `--ci 0.95` | Confidence level. |
 | `--scale binary\|ordinal\|nominal\|pairwise` | The label scale (default `binary`). |
-| `--version` | Print the version and exit. |
 | `--levels MIN-MAX` | Ordinal scale, such as `1-5` (default: the scores seen). |
 | `--bootstrap N --seed S` | Seeded bootstrap over items (`N` from 100 to 1,000,000; `S` of 0 or more). Default: off for binary (analytic intervals); 1000 resamples for Krippendorff's alpha on ordinal and nominal scales. |
 | `--annotator NAME` | Compare with one annotator. Default: their consensus when the file has several. |
@@ -205,6 +204,7 @@ instead.
 | `--fail-under-kappa X` | Exit with code 1 if kappa is below `X` or cannot be computed (quadratic weighted kappa for ordinal, Cohen's kappa otherwise). |
 
 Exit codes: `0` ok, `1` a gate failed (the card is still written), `2` bad input or usage.
+`judge-checker --version` prints the installed version.
 Same inputs and seed give byte-identical cards.
 
 ### In CI

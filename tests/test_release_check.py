@@ -98,3 +98,63 @@ def test_full_release_check_passes() -> None:
         cwd=ROOT,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    ("wheel_names", "sdist_names", "needle"),
+    [
+        (["judge_checker/py.typed", "tests/test_x.py"], ["x/a"], "tests/"),
+        (["judge_checker/py.typed", "dist/old.whl"], ["x/a"], "dist/"),
+        (["judge_checker/py.typed", "judge_checker/.env"], ["x/a"], ".env"),
+        (["judge_checker/py.typed", "judge_checker/claude.md"], ["x/a"], "claude.md"),
+        (["judge_checker/py.typed"], ["x-0.1.0/Claude.MD"], "claude.md"),
+        (["judge_checker/py.typed"], ["x-0.1.0/.env"], ".env"),
+        (["judge_checker/py.typed"], ["x-0.1.0/dist/x.tar.gz"], "dist/"),
+    ],
+)
+def test_archives_reject_more_leaks(
+    tmp_path: Path, wheel_names: list[str], sdist_names: list[str], needle: str
+) -> None:
+    script = load_script()
+    wheel, sdist = tmp_path / "w.whl", tmp_path / "s.tar.gz"
+    make_wheel(wheel, wheel_names)
+    make_sdist(sdist, sdist_names)
+    with pytest.raises(script.ReleaseCheckError, match=needle):
+        script.check_archives(wheel, sdist)
+
+
+def test_sdist_may_contain_tests(tmp_path: Path) -> None:
+    script = load_script()
+    wheel, sdist = tmp_path / "w.whl", tmp_path / "s.tar.gz"
+    make_wheel(wheel, ["judge_checker/py.typed"])
+    make_sdist(sdist, ["x-0.1.0/tests/test_a.py", "x-0.1.0/src/judge_checker/a.py"])
+    script.check_archives(wheel, sdist)
+
+
+def test_wheel_must_hold_every_package_module(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path / "root", "0.1.0", "0.1.0", "## [0.1.0] - x\n")
+    (root / "src/judge_checker/a.py").write_text("")
+    (root / "src/judge_checker/sub").mkdir()
+    (root / "src/judge_checker/sub/b.py").write_text("")
+    wheel, sdist = tmp_path / "w.whl", tmp_path / "s.tar.gz"
+    make_sdist(sdist, ["x/a"])
+    make_wheel(wheel, ["judge_checker/py.typed", "judge_checker/a.py", "judge_checker/_version.py"])
+    with pytest.raises(script.ReleaseCheckError, match=r"sub/b\.py"):
+        script.check_archives(wheel, sdist, root)
+    make_wheel(
+        wheel,
+        ["judge_checker/py.typed", "judge_checker/a.py", "judge_checker/sub/b.py",
+         "judge_checker/_version.py"],
+    )  # fmt: skip
+    script.check_archives(wheel, sdist, root)
+
+
+def test_release_mode_rejects_an_unreleased_heading(tmp_path: Path) -> None:
+    script = load_script()
+    draft = fake_root(tmp_path / "d", "0.1.0", "0.1.0", "## [0.1.0] - unreleased\n")
+    assert script.check_versions(draft) == "0.1.0"
+    with pytest.raises(script.ReleaseCheckError, match="unreleased"):
+        script.check_versions(draft, release=True)
+    dated = fake_root(tmp_path / "t", "0.1.0", "0.1.0", "## [0.1.0] - 2027-01-05\n")
+    assert script.check_versions(dated, release=True) == "0.1.0"

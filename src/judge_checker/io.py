@@ -113,6 +113,11 @@ def parse_ordinal_label(value: object, *, where: str) -> int | None:
     return int(number)
 
 
+def _label_text(value: object) -> str:
+    """Show a label as JSON would (``true``, not ``True``)."""
+    return str(value).lower() if isinstance(value, bool) else repr(value)
+
+
 PAIRWISE_LABELS: tuple[str, str, str] = ("A", "B", "tie")
 """The three pairwise labels, in code order (A is 0, B is 1, tie is 2)."""
 
@@ -144,7 +149,7 @@ def parse_pairwise_label(value: object, *, where: str) -> str | None:
             if text == name.lower():
                 return name
     raise InputError(
-        f"{where}: label {value!r} is not on the pairwise scale; expected one of "
+        f"{where}: label {_label_text(value)} is not on the pairwise scale; expected one of "
         f"{', '.join(PAIRWISE_LABELS)} (any capitalisation)"
     )
 

@@ -89,3 +89,9 @@ def test_load_verdicts_pairwise_and_align(tmp_path: Path) -> None:
 def test_unknown_kind_message_lists_pairwise(tmp_path: Path) -> None:
     with pytest.raises(InputError, match="pairwise"):
         load_labels(write(tmp_path, "l.csv", "id,human_label\n1,a\n"), kind="triple")
+
+
+def test_boolean_label_error_is_json_flavoured() -> None:
+    with pytest.raises(InputError) as err:
+        parse_pairwise_label(True, where=WHERE)
+    assert "true" in str(err.value) and "True" not in str(err.value)

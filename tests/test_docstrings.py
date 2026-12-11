@@ -10,7 +10,12 @@ from typing import Any
 import judge_checker
 
 # Public names that cannot carry a doctest, with the reason. Keep this list short.
-EXEMPT: dict[str, str] = {}
+EXEMPT: dict[str, str] = {
+    "judge_checker.cli.validate_command": (
+        "a typer command: its help text is its docstring; behaviour is covered with CliRunner "
+        "in tests/test_cli*.py and shown in the README"
+    ),
+}
 
 
 def modules() -> Iterator[ModuleType]:
@@ -21,7 +26,7 @@ def modules() -> Iterator[ModuleType]:
 
 def public_objects() -> Iterator[tuple[str, Any]]:
     for module in modules():
-        if module.__name__.endswith("__init__") or module.__name__ == "judge_checker.cli":
+        if module.__name__.endswith("__init__"):
             continue
         for name, obj in vars(module).items():
             if name.startswith("_") or getattr(obj, "__module__", None) != module.__name__:

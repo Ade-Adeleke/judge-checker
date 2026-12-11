@@ -51,7 +51,7 @@ All notable changes to this project are documented here. The format follows
 - Pairwise (A/B/tie) labels: `--scale pairwise` scores them as three fixed nominal categories
   (`A`, `B`, `tie`), with a seeded example dataset (`examples/pairwise_*.jsonl`).
 - `judge-checker --version`.
-- `scripts/release_check.py` (build, archive and clean-install checks) and a CI job for it, a CI
+- `scripts/release_check.py` (build, archive and clean-install checks; `--release` also requires a dated changelog heading) and a CI job for it, a CI
   gate on `stats/` coverage of at least 90%, end-to-end timing tests at 100,000 items, and a test
   that every public function has a runnable docstring example. `docs/releasing.md` is the owner's
   release checklist.
