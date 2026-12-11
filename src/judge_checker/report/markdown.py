@@ -63,7 +63,8 @@ def _categorical_parts(
     rows.append((f"Krippendorff's alpha ({a.alpha_level})", a.krippendorff_alpha))
     k = len(a.levels)
     if k > _MAX_MATRIX_CATEGORIES:
-        matrix = [f"Confusion matrix omitted: {k} categories (see JSON)."]
+        noun = "levels" if a.scale == "ordinal" else "categories"
+        matrix = [f"Confusion matrix omitted: {k} {noun} (see JSON)."]
     else:
         names = [_text(name) for name in a.levels]
         matrix = [

@@ -129,6 +129,12 @@ def validate(
         gated, gate_name = agreement.cohen_kappa, "cohen_kappa"
     else:
         if scale == "ordinal":
+            if levels is not None and not all(
+                isinstance(x, int) and not isinstance(x, bool) for x in levels
+            ):
+                raise InputError(
+                    f"levels must be two whole numbers such as (1, 5), got {tuple(levels)!r}"
+                )
             scale_levels = None if levels is None else list(range(levels[0], levels[1] + 1))
             names = None
         else:

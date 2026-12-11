@@ -419,16 +419,28 @@ def categorical_agreement(
         warnings.append("There is no analytic interval for alpha; use bootstrap for one.")
 
     if excluded:
-        warnings.append(f"{excluded} items with a missing human label were excluded.")
+        noun = (
+            "item with a missing human label was"
+            if excluded == 1
+            else "items with a missing human label were"
+        )
+        warnings.append(f"{excluded} {noun} excluded.")
     if math.isnan(kappa):
         warnings.append(
             "Cohen's kappa is undefined because humans and judge each used a single category."
         )
     elif single_class_rater:
-        warnings.append(
-            "Cohen's kappa is 0 by construction because humans or the judge used a single "
-            "category, so its interval is undefined."
-        )
+        if ordinal:
+            text = (
+                "Cohen's kappa and weighted kappa are 0 by construction because humans or the "
+                "judge used a single category, so their intervals are undefined."
+            )
+        else:
+            text = (
+                "Cohen's kappa is 0 by construction because humans or the judge used a single "
+                "category, so its interval is undefined."
+            )
+        warnings.append(text)
     if math.isnan(alpha):
         warnings.append(
             "Krippendorff's alpha is undefined (a single category, or fewer than 2 rated items)."

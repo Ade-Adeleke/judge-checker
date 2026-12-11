@@ -334,7 +334,15 @@ def binary_agreement(
             "class, so its interval is undefined."
         )
     if cm.n_excluded:
-        warnings.append(f"{cm.n_excluded} items with a missing human label were excluded.")
+        warnings.append(
+            f"{cm.n_excluded} "
+            + (
+                "item with a missing human label was"
+                if cm.n_excluded == 1
+                else "items with a missing human label were"
+            )
+            + " excluded."
+        )
     if cm.n_human_pass == 0:
         warnings.append(
             "Humans marked no items pass, so sensitivity and false-fail rate are undefined."
