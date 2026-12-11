@@ -11,3 +11,9 @@ All notable changes to this project are documented here. The format follows
 - Project tooling: `uv`, `ruff`, `mypy --strict`, `pytest` with coverage, pre-commit.
 - GitHub Actions CI on Python 3.10 to 3.13, Linux and macOS.
 - Typed-package marker (`py.typed`), optional extras and community files.
+- Data models: `Item`, `Verdict`, `Estimate` (pydantic) and `LabelSet`.
+- `load_labels` for binary human labels in JSONL or CSV, wide and long shapes, one or several
+  annotators, missing labels kept as missing.
+- `load_verdicts` and `align_verdicts` to use judge verdicts you already have (no LLM calls).
+- Line-numbered `InputError` messages for bad input files.
+- Seeded synthetic example dataset in `examples/` and `examples/make_example.py` to regenerate it.

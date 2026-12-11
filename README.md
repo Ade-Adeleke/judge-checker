@@ -15,7 +15,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). A synthetic example dataset lives in `examples/`
+(regenerate it with `python examples/make_example.py`).
 
 ## Licence
 

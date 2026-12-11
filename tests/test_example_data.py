@@ -1,0 +1,51 @@
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+
+import numpy as np
+
+from judge_checker import align_verdicts, load_labels, load_verdicts
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+def load_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("make_example", EXAMPLES / "make_example.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_generate_is_deterministic() -> None:
+    gen = load_script().generate
+    assert gen(n=50, seed=3) == gen(n=50, seed=3)
+    assert gen(n=50, seed=3) != gen(n=50, seed=4)
+
+
+def test_generate_rates_are_close() -> None:
+    labels, verdicts = load_script().generate(n=20000, seed=1)
+    human = np.array([r["human_label"] for r in labels], dtype=object)
+    judge = np.array([v["judge_label"] for v in verdicts], dtype=object)
+    labelled = human != None  # noqa: E711
+    h_pass, h_fail = labelled & (human == "pass"), labelled & (human == "fail")
+    assert abs((judge[h_pass] == "pass").mean() - 0.9) < 0.02
+    assert abs((judge[h_fail] == "fail").mean() - 0.8) < 0.02
+    assert abs(h_pass.sum() / labelled.sum() - 0.6) < 0.02
+
+
+def test_committed_example_loads_end_to_end() -> None:
+    labels = load_labels(EXAMPLES / "labels.jsonl")
+    verdicts = load_verdicts(EXAMPLES / "verdicts.jsonl")
+    judge = align_verdicts(labels, verdicts)
+    assert judge.shape == (200,)
+    assert set(np.unique(judge)) <= {0.0, 1.0}
+    assert np.isnan(labels.matrix).any()
+
+
+def test_committed_example_matches_generator() -> None:
+    labels, verdicts = load_script().generate()
+    for name, rows in (("labels.jsonl", labels), ("verdicts.jsonl", verdicts)):
+        lines = (EXAMPLES / name).read_text().splitlines()
+        assert [json.loads(line) for line in lines] == rows
