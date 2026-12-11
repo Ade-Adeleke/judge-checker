@@ -11,6 +11,7 @@ from scipy.stats import norm
 
 from judge_checker.errors import InputError
 from judge_checker.models import Estimate
+from judge_checker.stats.bootstrap import bootstrap_tables, percentile_interval
 from judge_checker.stats.intervals import wilson_interval
 
 
@@ -203,12 +204,16 @@ def _estimate(value: float, low: float, high: float, method: str, n: int, level:
     return Estimate(value=value, ci_low=low, ci_high=high, method=method, n=n, ci_level=level)
 
 
-def binary_agreement(human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95) -> BinaryAgreement:
+def binary_agreement(
+    human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95, bootstrap: int = 0, seed: int = 0
+) -> BinaryAgreement:
     """Agreement statistics for a judge against human labels, with confidence intervals.
 
-    Percent agreement, sensitivity, specificity, false-pass and false-fail rates use Wilson
-    intervals; Cohen's kappa uses the Fleiss-Cohen-Everitt (1969) standard error, clipped
-    to ``[-1, 1]``. Percent agreement is reported but is not chance-corrected.
+    By default percent agreement, sensitivity, specificity, false-pass and false-fail rates
+    use Wilson intervals and Cohen's kappa uses the Fleiss-Cohen-Everitt (1969) standard
+    error, clipped to ``[-1, 1]``. With ``bootstrap=B`` every interval is instead the
+    percentile interval over ``B`` seeded item resamples (point estimates are unchanged).
+    Percent agreement is reported but is not chance-corrected.
 
     Parameters
     ----------
@@ -217,6 +222,17 @@ def binary_agreement(human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95) ->
         which are excluded and counted.
     ci
         Confidence level, default 0.95.
+    bootstrap
+        Number of bootstrap resamples; ``0`` (default) uses analytic intervals, otherwise it
+        must be at least 100.
+    seed
+        Seed for the bootstrap random generator.
+
+    Raises
+    ------
+    InputError
+        For invalid labels (see :func:`confusion_matrix`) or ``bootstrap`` outside
+        ``{0} U [100, inf)``.
 
     Examples
     --------
@@ -225,23 +241,72 @@ def binary_agreement(human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95) ->
     >>> res = binary_agreement(human, judge)
     >>> round(res.cohen_kappa.value, 2), res.sensitivity.n
     (0.4, 50)
+    >>> boot = binary_agreement(human, judge, bootstrap=200, seed=1)
+    >>> boot.cohen_kappa.value == res.cohen_kappa.value
+    True
     """
+    if bootstrap != 0 and bootstrap < 100:
+        raise InputError(
+            f"bootstrap={bootstrap} is too small; use 0 for analytic intervals or at least 100 "
+            "resamples (1000 or more is typical)"
+        )
     cm = confusion_matrix(human, judge)
     stats = {k: float(v) for k, v in agreement_statistics(cm.tp, cm.fn, cm.fp, cm.tn).items()}
-    z = float(norm.ppf(1 - (1 - ci) / 2))
-
-    def wilson(name: str, successes: int, n: int, method: str) -> Estimate:
-        low, high = wilson_interval(successes, n, ci)
-        return _estimate(stats[name], float(low), float(high), method, n, ci)
-
-    se = kappa_standard_error(cm.tp, cm.fn, cm.fp, cm.tn)
-    kappa = stats["cohen_kappa"]
-    if math.isnan(kappa) or math.isnan(se):
-        k_low = k_high = math.nan
-    else:
-        k_low, k_high = max(-1.0, kappa - z * se), min(1.0, kappa + z * se)
-
+    sizes = {
+        "percent_agreement": cm.n,
+        "cohen_kappa": cm.n,
+        "sensitivity": cm.n_human_pass,
+        "specificity": cm.n_human_fail,
+        "false_pass_rate": cm.n_human_fail,
+        "false_fail_rate": cm.n_human_pass,
+    }
+    successes = {
+        "percent_agreement": cm.tp + cm.tn,
+        "sensitivity": cm.tp,
+        "specificity": cm.tn,
+        "false_pass_rate": cm.fp,
+        "false_fail_rate": cm.fn,
+    }
+    interval_note = {
+        "percent_agreement": "percent agreement (not chance-corrected)",
+        "cohen_kappa": "Cohen's kappa",
+        "sensitivity": "sensitivity P(judge pass | human pass)",
+        "specificity": "specificity P(judge fail | human fail)",
+        "false_pass_rate": "false-pass rate P(judge pass | human fail)",
+        "false_fail_rate": "false-fail rate P(judge fail | human pass)",
+    }
     warnings: list[str] = []
+    intervals: dict[str, tuple[float, float]] = {}
+    methods: dict[str, str] = {}
+
+    if bootstrap:
+        rng = np.random.default_rng(seed)
+        tables = bootstrap_tables(cm.tp, cm.fn, cm.fp, cm.tn, bootstrap, rng)
+        replicates = agreement_statistics(*tables.T)
+        suffix = f"bootstrap percentile interval over {bootstrap} item resamples"
+        for name in stats:
+            low, high, dropped = percentile_interval(replicates[name], ci)
+            intervals[name] = (low, high)
+            methods[name] = f"{interval_note[name]}; {suffix}"
+            if dropped and not math.isnan(stats[name]):
+                warnings.append(
+                    f"{dropped} of {bootstrap} bootstrap resamples left {name.replace('_', ' ')} "
+                    "undefined and were dropped from its interval."
+                )
+    else:
+        z = float(norm.ppf(1 - (1 - ci) / 2))
+        for name, k in successes.items():
+            low_a, high_a = wilson_interval(k, sizes[name], ci)
+            intervals[name] = (float(low_a), float(high_a))
+            methods[name] = f"{interval_note[name]}; Wilson interval"
+        se = kappa_standard_error(cm.tp, cm.fn, cm.fp, cm.tn)
+        kappa = stats["cohen_kappa"]
+        if math.isnan(kappa) or math.isnan(se):
+            intervals["cohen_kappa"] = (math.nan, math.nan)
+        else:
+            intervals["cohen_kappa"] = (max(-1.0, kappa - z * se), min(1.0, kappa + z * se))
+        methods["cohen_kappa"] = "Cohen's kappa; Fleiss-Cohen-Everitt (1969) standard error"
+
     if cm.n_excluded:
         warnings.append(f"{cm.n_excluded} items with a missing human label were excluded.")
     if cm.n_human_pass == 0:
@@ -254,50 +319,22 @@ def binary_agreement(human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95) ->
         )
     if cm.n_judge_pass in (0, cm.n):
         warnings.append("The judge gave the same verdict on every item.")
-    if math.isnan(kappa):
+    if math.isnan(stats["cohen_kappa"]):
         warnings.append(
             "Cohen's kappa is undefined because humans and judge both used a single class."
         )
 
+    def est(name: str) -> Estimate:
+        low, high = intervals[name]
+        return _estimate(stats[name], low, high, methods[name], sizes[name], ci)
+
     return BinaryAgreement(
         confusion=cm,
-        percent_agreement=wilson(
-            "percent_agreement",
-            cm.tp + cm.tn,
-            cm.n,
-            "percent agreement (not chance-corrected); Wilson interval",
-        ),
-        cohen_kappa=_estimate(
-            kappa,
-            k_low,
-            k_high,
-            "Cohen's kappa; Fleiss-Cohen-Everitt (1969) standard error",
-            cm.n,
-            ci,
-        ),
-        sensitivity=wilson(
-            "sensitivity",
-            cm.tp,
-            cm.n_human_pass,
-            "sensitivity P(judge pass | human pass); Wilson interval",
-        ),
-        specificity=wilson(
-            "specificity",
-            cm.tn,
-            cm.n_human_fail,
-            "specificity P(judge fail | human fail); Wilson interval",
-        ),
-        false_pass_rate=wilson(
-            "false_pass_rate",
-            cm.fp,
-            cm.n_human_fail,
-            "false-pass rate P(judge pass | human fail); Wilson interval",
-        ),
-        false_fail_rate=wilson(
-            "false_fail_rate",
-            cm.fn,
-            cm.n_human_pass,
-            "false-fail rate P(judge fail | human pass); Wilson interval",
-        ),
+        percent_agreement=est("percent_agreement"),
+        cohen_kappa=est("cohen_kappa"),
+        sensitivity=est("sensitivity"),
+        specificity=est("specificity"),
+        false_pass_rate=est("false_pass_rate"),
+        false_fail_rate=est("false_fail_rate"),
         warnings=warnings,
     )
