@@ -109,3 +109,29 @@ def test_non_utf8_file(tmp_path: Path) -> None:
     p.write_bytes(b'{"id": "\xff"}\n')
     with pytest.raises(InputError, match="UTF-8"):
         read_records(p)
+
+
+def test_unterminated_quote_errors_with_start_line(tmp_path: Path) -> None:
+    p = tmp_path / "a.csv"
+    p.write_text('id,output\na,x\nb,"oops\nc,y\n')
+    with pytest.raises(InputError, match=r"a\.csv line 3: .*quote"):
+        read_records(p)
+
+
+def test_duplicate_csv_header_errors(tmp_path: Path) -> None:
+    p = tmp_path / "a.csv"
+    p.write_text("id,human_label, human_label\na,pass,fail\n")
+    with pytest.raises(InputError, match=r"a\.csv line 1: column 'human_label' appears twice"):
+        read_records(p)
+
+
+def test_csv_field_larger_than_default_limit_loads(tmp_path: Path) -> None:
+    p = tmp_path / "a.csv"
+    p.write_text("id,output\na," + "x" * 200_000 + "\n")
+    ((_, record),) = read_records(p)
+    assert len(record["output"]) == 200_000
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1.0", 1), ("0.0", 0)])
+def test_parse_binary_accepts_float_strings(value: str, expected: int) -> None:
+    assert parse_binary_label(value, where="f line 1") == expected

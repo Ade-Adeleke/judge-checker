@@ -15,8 +15,9 @@ from numpy.typing import NDArray
 from judge_checker.errors import InputError
 from judge_checker.models import Item, LabelSet, Verdict
 
-_PASS = {"pass", "1", "true"}
-_FAIL = {"fail", "0", "false"}
+_PASS = {"pass", "1", "1.0", "true"}
+_FAIL = {"fail", "0", "0.0", "false"}
+_CSV_FIELD_LIMIT = 2**30
 
 
 def parse_binary_label(value: object, *, where: str) -> int | None:
@@ -122,17 +123,36 @@ def _read_jsonl(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
 
 
 def _read_csv(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
-    reader = csv.reader(io.StringIO(text, newline=""))
+    previous_limit = csv.field_size_limit(_CSV_FIELD_LIMIT)
+    try:
+        return _parse_csv(text, name)
+    finally:
+        csv.field_size_limit(previous_limit)
+
+
+def _parse_csv(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     header: list[str] | None = None
     out: list[tuple[int, dict[str, Any]]] = []
     previous = 0
-    for row in reader:
+    while True:
         start = previous + 1
+        try:
+            row = next(reader, None)
+        except csv.Error as exc:
+            raise InputError(
+                f"{name} line {start}: malformed CSV ({exc}); check for an unclosed or stray quote"
+            ) from exc
+        if row is None:
+            break
         previous = reader.line_num
         if not row:
             continue
         if header is None:
             header = [h.strip() for h in row]
+            for column in header:
+                if header.count(column) > 1:
+                    raise InputError(f"{name} line {start}: column {column!r} appears twice")
             continue
         if len(row) > len(header):
             raise InputError(
@@ -386,7 +406,13 @@ def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.floa
             "; ".join(problems) + ". Check that the labels and verdicts files come from the "
             "same item set and that ids were not changed"
         )
-    return np.array([float(by_id[i].label) for i in labels.ids], dtype=np.float64)
+    values: list[float] = []
+    for item_id in labels.ids:
+        label = parse_binary_label(by_id[item_id].label, where=f"verdict for id {item_id!r}")
+        if label is None:
+            raise InputError(f"verdict for id {item_id!r}: label is empty")
+        values.append(float(label))
+    return np.array(values, dtype=np.float64)
 
 
 def _first(ids: list[str]) -> str:

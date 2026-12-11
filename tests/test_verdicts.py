@@ -116,3 +116,15 @@ def test_negative_sample_index_errors_with_line(tmp_path: Path) -> None:
     p.write_text("id,judge_label,sample_index\na,1,-1\n")
     with pytest.raises(InputError, match=r"v\.csv line 2: sample_index must be 0 or more"):
         load_verdicts(p)
+
+
+def test_align_accepts_string_labels_on_hand_built_verdicts() -> None:
+    v = Verdict(item_id="a", label="pass", judge_id="j")
+    np.testing.assert_array_equal(align_verdicts(labelset(["a"]), [v]), [1.0])
+
+
+@pytest.mark.parametrize("bad", [2, float("nan"), "yes"])
+def test_align_rejects_off_scale_labels_naming_the_id(bad: object) -> None:
+    v = Verdict(item_id="a", label=bad, judge_id="j")  # type: ignore[arg-type]
+    with pytest.raises(InputError, match="'a'"):
+        align_verdicts(labelset(["a"]), [v])
