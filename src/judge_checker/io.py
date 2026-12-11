@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from judge_checker.errors import InputError
-from judge_checker.models import Item, LabelSet
+from judge_checker.models import Item, LabelSet, Verdict
 
 _PASS = {"pass", "1", "true"}
 _FAIL = {"fail", "0", "false"}
@@ -283,3 +284,110 @@ def _load_long(records: list[tuple[int, dict[str, Any]]], name: str) -> LabelSet
         if label is not None:
             matrix[row, col] = label
     return LabelSet(ids=list(ids), annotators=list(annotators), matrix=matrix, items=[])
+
+
+def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> list[Verdict]:
+    r"""Load verdicts a judge has already produced (no LLM calls).
+
+    Required columns are ``id`` and ``judge_label``. Optional columns: ``sample_index``
+    (default 0), ``judge_id`` (overrides the argument per row) and ``raw``. Labels are
+    normalised to ``1`` (pass) and ``0`` (fail).
+
+    Raises
+    ------
+    InputError
+        With the file name and line number, including for a blank ``judge_label``.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> p = pathlib.Path(tempfile.mkdtemp()) / "verdicts.csv"
+    >>> _ = p.write_text("id,judge_label\na,pass\nb,fail\n")
+    >>> [(v.item_id, v.label) for v in load_verdicts(p)]
+    [('a', 1), ('b', 0)]
+    """
+    records = read_records(path)
+    name = Path(path).name
+    columns = _columns(records)
+    if "id" not in columns or "judge_label" not in columns:
+        raise InputError(
+            f"{name}: needs 'id' and 'judge_label' columns (columns: {', '.join(columns)})"
+        )
+    out: list[Verdict] = []
+    first_line: dict[tuple[str, int], int] = {}
+    for number, record in records:
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        label = parse_binary_label(record.get("judge_label"), where=where)
+        if label is None:
+            raise InputError(
+                f"{where}: judge_label is empty; the judge must return a verdict for every "
+                "row, so fill it in or remove the row"
+            )
+        raw_index = record.get("sample_index")
+        try:
+            sample_index = 0 if _is_blank(raw_index) else int(str(raw_index).strip())
+        except ValueError:
+            raise InputError(f"{where}: sample_index {raw_index!r} is not an integer") from None
+        if sample_index < 0:
+            raise InputError(f"{where}: sample_index must be 0 or more, got {sample_index}")
+        key = (item_id, sample_index)
+        if key in first_line:
+            raise InputError(
+                f"{where}: duplicate verdict for id {item_id!r} sample {sample_index} "
+                f"(first seen on line {first_line[key]})"
+            )
+        first_line[key] = number
+        row_judge = record.get("judge_id")
+        raw = record.get("raw")
+        out.append(
+            Verdict(
+                item_id=item_id,
+                label=label,
+                raw=None if _is_blank(raw) else str(raw),
+                sample_index=sample_index,
+                judge_id=judge_id if _is_blank(row_judge) else str(row_judge).strip(),
+            )
+        )
+    return out
+
+
+def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.float64]:
+    """Return the judge's sample-0 verdict for each labelled item, in ``labels.ids`` order.
+
+    Verdicts with ``sample_index`` other than 0 are ignored.
+
+    Raises
+    ------
+    InputError
+        If a labelled id has no verdict, or a verdict id is not among the labelled ids.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> ls = LabelSet(ids=["a", "b"], annotators=["h"], matrix=np.ones((2, 1)), items=[])
+    >>> vs = [Verdict(item_id=i, label=x, judge_id="j") for i, x in [("b", 0), ("a", 1)]]
+    >>> align_verdicts(ls, vs).tolist()
+    [1.0, 0.0]
+    """
+    by_id = {v.item_id: v for v in verdicts if v.sample_index == 0}
+    known = set(labels.ids)
+    missing = [i for i in labels.ids if i not in by_id]
+    unknown = sorted({v.item_id for v in verdicts if v.item_id not in known})
+    problems: list[str] = []
+    if missing:
+        problems.append(f"{len(missing)} labelled items have no verdict (first {_first(missing)})")
+    if unknown:
+        problems.append(
+            f"{len(unknown)} verdict ids are not in the labels (first {_first(unknown)})"
+        )
+    if problems:
+        raise InputError(
+            "; ".join(problems) + ". Check that the labels and verdicts files come from the "
+            "same item set and that ids were not changed"
+        )
+    return np.array([float(by_id[i].label) for i in labels.ids], dtype=np.float64)
+
+
+def _first(ids: list[str]) -> str:
+    return ", ".join(ids[:5])
