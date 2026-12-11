@@ -57,7 +57,7 @@ class JudgeCard(BaseModel):
     schema_version: str = "1"
     judge_checker_version: str
     judge_id: str
-    label_kind: Literal["binary", "ordinal", "nominal"] = "binary"
+    label_kind: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary"
     labels_file: str
     verdicts_file: str
     annotator: str

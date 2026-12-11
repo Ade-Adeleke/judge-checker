@@ -3,7 +3,7 @@
 All data is synthetic: placeholder text, with human labels and judge verdicts drawn from a
 seeded random process. No external data or real model output is involved.
 
-Usage: ``python examples/make_example.py [--kind binary|ordinal|multi] [--n 200] [--seed 0]
+Usage: ``python examples/make_example.py [--kind binary|ordinal|multi|pairwise] [--n 200] [--seed 0]
 [--out DIR]``
 """
 
@@ -124,6 +124,39 @@ def generate_multi(
     return labels, verdicts
 
 
+def generate_pairwise(
+    n: int = 200, seed: int = 0, missing_rate: float = 0.03
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return ``(label_rows, verdict_rows)`` for ``n`` synthetic A/B/tie comparisons.
+
+    Each item has two responses (``output`` is A, ``output_b`` is B). The human label is
+    ``A`` 40% of the time, ``B`` 40% and ``tie`` 20%. The judge repeats it 75% of the time and
+    otherwise picks one of the other two labels uniformly. A fraction ``missing_rate`` of the
+    human labels is published as missing (``None``).
+    """
+    rng = np.random.default_rng(seed)
+    names = np.array(["A", "B", "tie"])
+    human = rng.choice(3, size=n, p=[0.4, 0.4, 0.2])
+    wrong = (human + rng.integers(1, 3, size=n)) % 3
+    judge = np.where(rng.random(n) < 0.75, human, wrong)
+    missing = rng.random(n) < missing_rate
+    labels: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    for i in range(n):
+        item_id = f"item-{i + 1:03d}"
+        labels.append(
+            {
+                "id": item_id,
+                "input": f"Synthetic question {i + 1}?",
+                "output": f"Synthetic response A{i + 1}.",
+                "output_b": f"Synthetic response B{i + 1}.",
+                "human_label": None if missing[i] else str(names[human[i]]),
+            }
+        )
+        verdicts.append({"id": item_id, "judge_label": str(names[judge[i]])})
+    return labels, verdicts
+
+
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
@@ -133,11 +166,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--kind", choices=["binary", "ordinal", "multi"], default="binary")
+    parser.add_argument(
+        "--kind", choices=["binary", "ordinal", "multi", "pairwise"], default="binary"
+    )
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
     prefix = "" if args.kind == "binary" else f"{args.kind}_"
-    make = {"binary": generate, "ordinal": generate_ordinal, "multi": generate_multi}[args.kind]
+    make = {
+        "binary": generate,
+        "ordinal": generate_ordinal,
+        "multi": generate_multi,
+        "pairwise": generate_pairwise,
+    }[args.kind]
     labels, verdicts = make(n=args.n, seed=args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
     _write(args.out / f"{prefix}labels.jsonl", labels)
