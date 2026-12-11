@@ -49,3 +49,33 @@ def test_committed_example_matches_generator() -> None:
     for name, rows in (("labels.jsonl", labels), ("verdicts.jsonl", verdicts)):
         lines = (EXAMPLES / name).read_text().splitlines()
         assert [json.loads(line) for line in lines] == rows
+
+
+def test_generate_ordinal_is_deterministic() -> None:
+    gen = load_script().generate_ordinal
+    assert gen(n=60, seed=3) == gen(n=60, seed=3)
+    assert gen(n=60, seed=3) != gen(n=60, seed=4)
+
+
+def test_generate_ordinal_scores_stay_on_scale() -> None:
+    labels, verdicts = load_script().generate_ordinal(n=2000, seed=1, levels=5)
+    scores = {r["human_label"] for r in labels} - {None}
+    assert scores <= {1, 2, 3, 4, 5} and len(scores) == 5
+    assert {v["judge_label"] for v in verdicts} <= {1, 2, 3, 4, 5}
+
+
+def test_generate_ordinal_judge_is_close_to_human() -> None:
+    labels, verdicts = load_script().generate_ordinal(n=20000, seed=2)
+    pairs = [
+        (a["human_label"], b["judge_label"])
+        for a, b in zip(labels, verdicts, strict=True)
+        if a["human_label"]
+    ]
+    assert sum(abs(h - j) for h, j in pairs) / len(pairs) < 0.6
+
+
+def test_committed_ordinal_example_matches_generator() -> None:
+    labels, verdicts = load_script().generate_ordinal()
+    for name, rows in (("ordinal_labels.jsonl", labels), ("ordinal_verdicts.jsonl", verdicts)):
+        lines = (EXAMPLES / name).read_text().splitlines()
+        assert [json.loads(line) for line in lines] == rows
