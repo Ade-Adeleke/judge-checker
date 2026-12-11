@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from judge_checker import InputError, JudgeCard, validate
+from judge_checker import InputError, JudgeCard, __version__, validate
 from judge_checker.stats.categorical import categorical_agreement
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -98,13 +98,20 @@ def test_nominal_card_with_judge_only_category(tmp_path: Path) -> None:
     assert card.agreement.confusion[0] == [4, 0, 1]  # type: ignore[union-attr]
 
 
+def unversioned(text: str) -> str:
+    """Replace the package version in card JSON so fixtures survive version bumps."""
+    return text.replace(
+        f'"judge_checker_version": "{__version__}"', '"judge_checker_version": "VERSION"'
+    )
+
+
 def test_default_scale_is_binary_and_unchanged() -> None:
     labels, verdicts = EXAMPLES / "labels.jsonl", EXAMPLES / "verdicts.jsonl"
     card = validate(labels, verdicts, fail_under_kappa=0.6)
-    assert card.to_json() == (FIXTURES / "binary_card.json").read_text()
+    assert unversioned(card.to_json()) == (FIXTURES / "binary_card.json").read_text()
     assert card.to_markdown() == (FIXTURES / "binary_card.md").read_text()
     boot = validate(labels, verdicts, bootstrap=200, seed=3)
-    assert boot.to_json() == (FIXTURES / "binary_card_bootstrap.json").read_text()
+    assert unversioned(boot.to_json()) == (FIXTURES / "binary_card_bootstrap.json").read_text()
 
 
 def test_bootstrap_default_per_scale(tmp_path: Path) -> None:
