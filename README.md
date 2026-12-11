@@ -4,8 +4,8 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.1 is ready to release but not yet published.** The 0.0.1 release on PyPI is a
-> placeholder, so install from a clone. You can validate a judge you have already run against
+> **Status: v0.1 is released.** Install it with `pip install judge-checker`. You can validate a
+> judge you have already run against
 > human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several: `judge-checker validate` writes a judge card (JSON and
 > Markdown). Running judges, corrected pass rates and bias probes are planned.

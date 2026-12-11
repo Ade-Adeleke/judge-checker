@@ -49,4 +49,3 @@ Publishing uses PyPI trusted publishing, so no API token is stored anywhere.
 
 - The sdist leaves out private files (see `[tool.hatch.build.targets.sdist]` in
   `pyproject.toml`), and the release check fails if they appear.
-- The README status line says v0.1 is not yet published. Update it when you publish.
