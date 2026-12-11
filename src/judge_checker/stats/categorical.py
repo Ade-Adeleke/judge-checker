@@ -232,9 +232,33 @@ def krippendorff_alpha_from_tables(
     0.681
     """
     t = np.asarray(tables, dtype=np.float64)
+    return krippendorff_alpha_from_coincidence(
+        t + np.swapaxes(t, -1, -2), levels, level_of_measurement
+    )
+
+
+def krippendorff_alpha_from_coincidence(
+    coincidence: ArrayLike,
+    levels: ArrayLike,
+    level_of_measurement: Literal["nominal", "ordinal", "interval"],
+) -> NDArray[np.float64]:
+    """Krippendorff's alpha from coincidence matrices ``o`` of shape ``(..., k, k)``.
+
+    This is the form that handles any number of raters and missing ratings: ``o[c, k]``
+    counts the value pairs (c, k) within units, each unit's pairs weighted by
+    ``1 / (m_u - 1)`` (see :func:`~judge_checker.stats.humans.coincidence_from_counts`).
+    The formula is the one described in :func:`krippendorff_alpha_from_tables`; the result
+    is ``nan`` when ``sum(o) < 4`` or expected disagreement is 0.
+
+    Examples
+    --------
+    >>> o = [[10, 2], [2, 10]]
+    >>> round(float(krippendorff_alpha_from_coincidence(o, [1, 2], "nominal")), 3)
+    0.681
+    """
+    o = np.asarray(coincidence, dtype=np.float64)
     v = np.asarray(levels, dtype=np.float64)
-    k = t.shape[-1]
-    o = t + np.swapaxes(t, -1, -2)
+    k = o.shape[-1]
     n_c = o.sum(axis=-1)
     n = n_c.sum(axis=-1)
     if level_of_measurement == "nominal":

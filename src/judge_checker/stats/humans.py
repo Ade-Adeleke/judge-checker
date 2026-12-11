@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal, NamedTuple
 
 import numpy as np
@@ -73,3 +74,91 @@ def combine_labels(
         n_below_min=int(below.sum()),
         n_no_consensus=int((settled & ~agreed).sum()),
     )
+
+
+def level_index(matrix: ArrayLike, levels: ArrayLike) -> NDArray[np.int64]:
+    """Position of each label in ``levels`` (ascending); ``-1`` where the label is missing.
+
+    Examples
+    --------
+    >>> level_index([[1, float("nan")], [3, 2]], [1, 2, 3]).tolist()
+    [[0, -1], [2, 1]]
+    """
+    m = np.asarray(matrix, dtype=np.float64)
+    lv = np.asarray(levels, dtype=np.float64)
+    pos = np.clip(np.searchsorted(lv, m), 0, lv.size - 1)
+    present = ~np.isnan(m)
+    bad = present & (lv[pos] != m)
+    if bad.any():
+        item, annotator = (int(x) for x in np.argwhere(bad)[0])
+        raise InputError(
+            f"label {m[item, annotator]:g} (item position {item}, annotator column "
+            f"{annotator}) is not on the scale; check the value or declare the scale"
+        )
+    return np.asarray(np.where(present, pos, -1), dtype=np.int64)
+
+
+def rating_counts(index: NDArray[np.int64], k: int) -> NDArray[np.int64]:
+    """Items x ``k`` counts of how many annotators chose each level (``-1`` is ignored).
+
+    Examples
+    --------
+    >>> rating_counts(np.array([[0, 0, 1], [1, -1, 1]]), 2).tolist()
+    [[2, 1], [0, 2]]
+    """
+    return np.asarray(
+        (index[:, :, None] == np.arange(k)[None, None, :]).sum(axis=1), dtype=np.int64
+    )
+
+
+def fleiss_kappa(counts: ArrayLike) -> float:
+    """Fleiss' (1971) kappa for items x categories rating counts.
+
+    Every item must have the same number of ratings (at least 2). Returns ``nan`` when
+    expected agreement is 1 (everyone always used one category).
+
+    References
+    ----------
+    Fleiss, J. L. (1971). Measuring nominal scale agreement among many raters.
+    Psychological Bulletin, 76(5), 378-382.
+
+    Examples
+    --------
+    >>> round(fleiss_kappa([[2, 0], [2, 0], [1, 1], [0, 2]]), 3)
+    0.467
+    """
+    c = np.asarray(counts, dtype=np.float64)
+    if c.ndim != 2 or c.shape[0] == 0:
+        raise InputError("counts must be a non-empty items x categories table")
+    m = c.sum(axis=1)
+    if not np.all(m == m[0]):
+        raise InputError("every item must have the same number of ratings for Fleiss' kappa")
+    n_raters = float(m[0])
+    if n_raters < 2:
+        raise InputError("Fleiss' kappa needs at least 2 ratings per item")
+    p_i = ((c**2).sum(axis=1) - n_raters) / (n_raters * (n_raters - 1))
+    p_j = c.sum(axis=0) / (c.shape[0] * n_raters)
+    p_e = float((p_j**2).sum())
+    if p_e >= 1.0:
+        return math.nan
+    return float((p_i.mean() - p_e) / (1.0 - p_e))
+
+
+def coincidence_from_counts(counts: ArrayLike) -> NDArray[np.float64]:
+    """Krippendorff coincidence matrix from items x levels rating counts.
+
+    Units with fewer than 2 ratings are not pairable and contribute nothing. Each unit with
+    ``m`` ratings adds ``(n_c n_k - [c = k] n_c) / (m - 1)`` to cell ``(c, k)``.
+
+    Examples
+    --------
+    >>> coincidence_from_counts([[2, 0], [1, 1], [1, 0]]).tolist()
+    [[2.0, 1.0], [1.0, 0.0]]
+    """
+    c = np.asarray(counts, dtype=np.float64)
+    m = c.sum(axis=1)
+    w = np.where(m >= 2, 1.0 / np.maximum(m - 1, 1.0), 0.0)
+    weighted = c * w[:, None]
+    o = weighted.T @ c
+    o[np.diag_indices_from(o)] -= weighted.sum(axis=0)
+    return np.asarray(o, dtype=np.float64)
