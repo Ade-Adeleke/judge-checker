@@ -9,7 +9,10 @@ import os
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from judge_checker.errors import InputError
+from judge_checker.models import Item, LabelSet
 
 _PASS = {"pass", "1", "true"}
 _FAIL = {"fail", "0", "false"}
@@ -138,3 +141,145 @@ def _read_csv(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
         row = row + [""] * (len(header) - len(row))
         out.append((start, dict(zip(header, row, strict=True))))
     return out
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _record_id(record: dict[str, Any], where: str) -> str:
+    value = record.get("id")
+    if _is_blank(value):
+        raise InputError(f"{where}: missing or empty 'id'; every row needs an id")
+    return str(value).strip()
+
+
+def _columns(records: list[tuple[int, dict[str, Any]]]) -> list[str]:
+    seen: dict[str, None] = {}
+    for _, record in records:
+        for key in record:
+            seen.setdefault(key, None)
+    return list(seen)
+
+
+def load_labels(path: str | os.PathLike[str]) -> LabelSet:
+    r"""Load binary human labels from a JSONL or CSV file.
+
+    Two shapes are accepted, detected from the columns:
+
+    * **wide**: ``id`` plus ``human_label`` (one annotator, named ``human``) or several
+      ``human_label_<annotator>`` columns. If an ``output`` column is present, an
+      :class:`~judge_checker.models.Item` is built per row (``input``, ``output_b`` and
+      ``reference`` are used when present; other columns go to ``metadata``).
+    * **long**: ``id``, ``annotator``, ``label``; one row per label.
+
+    Empty cells and JSON ``null`` are missing labels (stored as ``nan``). Ids are read as
+    strings, so ``7`` and ``"7"`` are the same id.
+
+    Raises
+    ------
+    InputError
+        With the file name and line number for any problem in the input.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> p = pathlib.Path(tempfile.mkdtemp()) / "labels.csv"
+    >>> _ = p.write_text("id,human_label\na,pass\nb,\n")
+    >>> ls = load_labels(p)
+    >>> ls.ids, ls.annotators, ls.matrix.tolist()
+    (['a', 'b'], ['human'], [[1.0], [nan]])
+    """
+    records = read_records(path)
+    name = Path(path).name
+    columns = _columns(records)
+    if "annotator" in columns and "label" in columns:
+        return _load_long(records, name)
+    return _load_wide(records, name, columns)
+
+
+def _load_wide(
+    records: list[tuple[int, dict[str, Any]]], name: str, columns: list[str]
+) -> LabelSet:
+    prefix = "human_label_"
+    named = [c for c in columns if c.startswith(prefix) and len(c) > len(prefix)]
+    if "human_label" in columns and named:
+        raise InputError(
+            f"{name}: has both 'human_label' and {', '.join(repr(c) for c in named)}; "
+            "use one or the other"
+        )
+    if "human_label" in columns:
+        label_cols, annotators = ["human_label"], ["human"]
+    elif named:
+        label_cols, annotators = named, [c[len(prefix) :] for c in named]
+    else:
+        raise InputError(
+            f"{name}: no label column found (columns: {', '.join(columns)}). Use a wide file "
+            "with 'human_label' or 'human_label_<annotator>' columns, or a long file with "
+            "'id', 'annotator' and 'label' columns"
+        )
+    with_items = "output" in columns
+    reserved = {"id", "output", "input", "output_b", "reference", *label_cols}
+
+    ids: list[str] = []
+    first_line: dict[str, int] = {}
+    items: list[Item] = []
+    matrix = np.full((len(records), len(label_cols)), np.nan)
+    for row, (number, record) in enumerate(records):
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        if item_id in first_line:
+            raise InputError(
+                f"{where}: duplicate id {item_id!r} (first seen on line {first_line[item_id]}); "
+                "ids must be unique"
+            )
+        first_line[item_id] = number
+        ids.append(item_id)
+        for col, label_col in enumerate(label_cols):
+            parsed = parse_binary_label(record.get(label_col), where=where)
+            if parsed is not None:
+                matrix[row, col] = parsed
+        if with_items:
+            if _is_blank(record.get("output")):
+                raise InputError(f"{where}: 'output' is empty; fill it in or drop the column")
+
+            def optional(key: str, record: dict[str, Any] = record) -> str | None:
+                value = record.get(key)
+                return None if _is_blank(value) else str(value)
+
+            items.append(
+                Item(
+                    id=item_id,
+                    input=optional("input"),
+                    output=str(record["output"]),
+                    output_b=optional("output_b"),
+                    reference=optional("reference"),
+                    metadata={k: v for k, v in record.items() if k not in reserved},
+                )
+            )
+    return LabelSet(ids=ids, annotators=annotators, matrix=matrix, items=items)
+
+
+def _load_long(records: list[tuple[int, dict[str, Any]]], name: str) -> LabelSet:
+    ids: dict[str, int] = {}
+    annotators: dict[str, int] = {}
+    cells: dict[tuple[int, int], tuple[int, int | None]] = {}
+    for number, record in records:
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        annotator = record.get("annotator")
+        if _is_blank(annotator):
+            raise InputError(f"{where}: missing or empty 'annotator'")
+        row = ids.setdefault(item_id, len(ids))
+        col = annotators.setdefault(str(annotator).strip(), len(annotators))
+        if (row, col) in cells:
+            raise InputError(
+                f"{where}: duplicate label for id {item_id!r} and annotator "
+                f"{str(annotator).strip()!r} (first seen on line {cells[(row, col)][0]})"
+            )
+        cells[(row, col)] = (number, parse_binary_label(record.get("label"), where=where))
+    matrix = np.full((len(ids), len(annotators)), np.nan)
+    for (row, col), (_, label) in cells.items():
+        if label is not None:
+            matrix[row, col] = label
+    return LabelSet(ids=list(ids), annotators=list(annotators), matrix=matrix, items=[])
