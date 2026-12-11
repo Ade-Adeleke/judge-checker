@@ -33,22 +33,46 @@ class ConfusionMatrix(BaseModel):
 
     @property
     def n(self) -> int:
-        """Items used."""
+        """Items used.
+
+        Examples
+        --------
+        >>> ConfusionMatrix(tp=1, fn=2, fp=3, tn=4).n
+        10
+        """
         return self.tp + self.fn + self.fp + self.tn
 
     @property
     def n_human_pass(self) -> int:
-        """Items humans marked pass."""
+        """Items humans marked pass.
+
+        Examples
+        --------
+        >>> ConfusionMatrix(tp=1, fn=2, fp=3, tn=4).n_human_pass
+        3
+        """
         return self.tp + self.fn
 
     @property
     def n_human_fail(self) -> int:
-        """Items humans marked fail."""
+        """Items humans marked fail.
+
+        Examples
+        --------
+        >>> ConfusionMatrix(tp=1, fn=2, fp=3, tn=4).n_human_fail
+        7
+        """
         return self.fp + self.tn
 
     @property
     def n_judge_pass(self) -> int:
-        """Items the judge marked pass."""
+        """Items the judge marked pass.
+
+        Examples
+        --------
+        >>> ConfusionMatrix(tp=1, fn=2, fp=3, tn=4).n_judge_pass
+        4
+        """
         return self.tp + self.fp
 
 
@@ -188,6 +212,12 @@ class BinaryAgreement(BaseModel):
 
     Every statistic is an :class:`~judge_checker.models.Estimate`. ``warnings`` holds plain
     sentences about anything that makes a statistic undefined or less trustworthy.
+
+    Examples
+    --------
+    >>> agreement = binary_agreement([1, 1, 0, 0, 1, 0], [1, 1, 0, 1, 1, 0])
+    >>> agreement.confusion.tp, round(agreement.cohen_kappa.value, 2)
+    (3, 0.67)
     """
 
     confusion: ConfusionMatrix

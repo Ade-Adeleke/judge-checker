@@ -9,6 +9,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from judge_checker._version import __version__
 from judge_checker.api import validate
 from judge_checker.errors import InputError
 
@@ -21,8 +22,24 @@ app = typer.Typer(
 _FORMATS = {"json": "card.json", "md": "card.md"}
 
 
+def _show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"judge-checker {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def _main() -> None:
+def _main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_show_version,
+            is_eager=True,
+            help="Show the version and exit.",
+        ),
+    ] = False,
+) -> None:
     """Check whether an LLM judge can be trusted."""
 
 

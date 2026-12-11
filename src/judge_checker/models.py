@@ -104,5 +104,11 @@ class LabelSet:
 
     @property
     def n_items(self) -> int:
-        """Number of labelled items."""
+        """Number of labelled items.
+
+        Examples
+        --------
+        >>> LabelSet(ids=["a"], annotators=["h"], matrix=np.array([[1.0]]), items=[]).n_items
+        1
+        """
         return len(self.ids)

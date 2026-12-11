@@ -52,6 +52,9 @@ Repository = "https://github.com/Ade-Adeleke/judge-checker"
 [tool.hatch.build.targets.wheel]
 packages = ["src/judge_checker"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/CLAUDE.md", "/docs/superpowers", "/.superpowers", "/dist"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"
