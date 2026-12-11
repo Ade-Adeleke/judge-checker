@@ -17,6 +17,19 @@ from judge_checker.stats.agreement import _check_options
 from judge_checker.stats.bootstrap import bootstrap_cells, percentile_interval
 from judge_checker.stats.intervals import wilson_interval
 
+MAX_LEVELS = 101
+"""Most levels one scale may have (enough for 0 to 100 scores)."""
+
+_BOOTSTRAP_CELLS = 2_000_000  # table cells per bootstrap batch, to bound memory
+
+
+def _check_level_count(k: float) -> None:
+    if k > MAX_LEVELS:
+        raise InputError(
+            f"the scale has more than {MAX_LEVELS} levels ({k:g}); check for a mistyped "
+            "value, or group the scores into fewer levels"
+        )
+
 
 def _vector(values: ArrayLike, what: str) -> NDArray[np.float64]:
     try:
@@ -29,12 +42,17 @@ def _vector(values: ArrayLike, what: str) -> NDArray[np.float64]:
 
 
 def contingency_table(
-    human: ArrayLike, judge: ArrayLike, levels: ArrayLike
+    human: ArrayLike,
+    judge: ArrayLike,
+    levels: ArrayLike,
+    ids: Sequence[str] | None = None,
 ) -> tuple[NDArray[np.int64], int]:
     """Cross-tabulate judge verdicts against human labels over a fixed set of levels.
 
     Parameters
     ----------
+    ids
+        Item ids, used only to name the item in an out-of-scale error.
     human, judge
         1-D arrays of level values; ``human`` may contain ``nan`` (missing, excluded and
         counted). Every item needs a judge value.
@@ -77,20 +95,24 @@ def contingency_table(
     if not keep.any():
         raise InputError("all human labels are missing; there is nothing to compare the judge with")
     k = lv.size
+    _check_level_count(k)
 
     def index_of(values: NDArray[np.float64], what: str) -> NDArray[np.intp]:
         pos = np.clip(np.searchsorted(lv, values), 0, k - 1)
-        bad = lv[pos] != values
+        bad = (lv[pos] != values) & ~np.isnan(values)
         if bad.any():
             i = int(np.flatnonzero(bad)[0])
             allowed = ", ".join(f"{x:g}" for x in lv[:12]) + (", ..." if k > 12 else "")
+            where = f"item {ids[i]!r}" if ids is not None else f"position {i}"
             raise InputError(
-                f"{what} value {values[i]:g} is not one of the levels ({allowed}); "
-                "check the scale or declare it with levels"
+                f"{what} value {values[i]:g} for {where} is not on the scale "
+                f"({allowed}); check the value, or declare the scale with levels "
+                "(--levels on the command line)"
             )
         return pos
 
-    hi, ji = index_of(h[keep], "human"), index_of(j[keep], "judge")
+    index_of(j, "judge")
+    hi, ji = index_of(h, "human")[keep], index_of(j, "judge")[keep]
     table = np.bincount(hi * k + ji, minlength=k * k).reshape(k, k).astype(np.int64)
     return table, int((~keep).sum())
 
@@ -269,8 +291,11 @@ def _infer_levels(
                 f"ordinal value {bad:g} is not a whole number; ordinal labels must be whole "
                 "numbers such as 1 to 5"
             )
+        _check_level_count(seen.max() - seen.min() + 1)
         return np.arange(seen.min(), seen.max() + 1, dtype=np.float64)
-    return np.unique(seen)
+    unique = np.unique(seen)
+    _check_level_count(unique.size)
+    return unique
 
 
 def _normal_interval(kappa: float, se: float, level: float) -> tuple[float, float]:
@@ -287,6 +312,7 @@ def categorical_agreement(
     scale: Literal["ordinal", "nominal"],
     levels: Sequence[float] | None = None,
     names: Sequence[str] | None = None,
+    ids: Sequence[str] | None = None,
     ci: float = 0.95,
     bootstrap: int = 1000,
     seed: int = 0,
@@ -309,6 +335,8 @@ def categorical_agreement(
         smallest to the largest value seen; nominal, the distinct values seen.
     names
         Display names for the levels (default: the values as text).
+    ids
+        Item ids, used to name the item in an out-of-scale error.
     ci, bootstrap, seed
         Confidence level; bootstrap resamples for alpha (0, or 100 to 1,000,000; 0 leaves the
         alpha interval undefined); seed.
@@ -333,7 +361,7 @@ def categorical_agreement(
     level_names = list(names) if names is not None else [_level_text(x) for x in lv]
     if len(level_names) != lv.size:
         raise InputError(f"names has {len(level_names)} entries but there are {lv.size} levels")
-    table, excluded = contingency_table(h, j, lv)
+    table, excluded = contingency_table(h, j, lv, ids)
     n = int(table.sum())
     ordinal = scale == "ordinal"
     weights = quadratic_weights(lv) if ordinal else None
@@ -368,8 +396,14 @@ def categorical_agreement(
     alpha_method = f"Krippendorff's alpha ({alpha_level}); no interval (bootstrap=0)"
     if bootstrap:
         rng = np.random.default_rng(seed)
-        replicates = krippendorff_alpha_from_tables(
-            bootstrap_cells(table, bootstrap, rng), lv, alpha_level
+        batch = max(1, _BOOTSTRAP_CELLS // (lv.size * lv.size))
+        replicates = np.concatenate(
+            [
+                krippendorff_alpha_from_tables(
+                    bootstrap_cells(table, min(batch, bootstrap - done), rng), lv, alpha_level
+                )
+                for done in range(0, bootstrap, batch)
+            ]
         )
         a_low, a_high, dropped = percentile_interval(replicates, ci)
         alpha_method = (

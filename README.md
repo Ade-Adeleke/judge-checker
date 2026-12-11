@@ -85,6 +85,7 @@ judge-checker validate --scale ordinal \
 The scale is the whole numbers from the lowest to the highest score seen; declare it with
 `--levels 1-7` if some levels never appear. For unordered categories (for example
 `safe`/`spam`/`unsafe`) use `--scale nominal`; the judge may use a category the humans never did.
+A scale may have at most 101 levels (enough for 0 to 100 scores), so a mistyped score such as `100000` is an error rather than a hang. If the judge uses a nominal category no human used, the card warns, since it is often a spelling difference such as `1.0` against `1`.
 The `--fail-under-kappa` gate uses the weighted kappa for ordinal scales.
 
 ### Options

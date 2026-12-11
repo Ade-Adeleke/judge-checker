@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
   against scikit-learn, statsmodels and the `krippendorff` package.
 - `CategoricalAgreement` card payload, Markdown rendering for ordinal and nominal cards, and a
   seeded ordinal example dataset (`examples/ordinal_*.jsonl`).
+- Scales are limited to 101 levels, and out-of-scale values (including on items with no human label) are errors that name the item.
+- Nominal cards warn when the judge used categories no human used.
 
 ### Changed
 

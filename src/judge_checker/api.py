@@ -140,10 +140,21 @@ def validate(
             scale=scale,
             levels=scale_levels,
             names=names,
+            ids=label_set.ids,
             ci=ci,
             bootstrap=bootstrap,
             seed=seed,
         )
+        if names is not None:
+            judge_only = names[len(label_set.categories) :]
+            if judge_only:
+                shown = ", ".join(repr(c) for c in judge_only[:5])
+                more = f" and {len(judge_only) - 5} more" if len(judge_only) > 5 else ""
+                agreement.warnings.append(
+                    f"The judge used categories no human used: {shown}{more}. If these are "
+                    "spelling or formatting differences (for example '1.0' and '1', or "
+                    "capital letters), make the labels match."
+                )
         if scale == "ordinal" and agreement.weighted_kappa is not None:
             gated, gate_name = agreement.weighted_kappa, "weighted_kappa"
         else:
