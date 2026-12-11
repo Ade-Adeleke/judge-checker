@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import numpy as np
@@ -78,8 +78,9 @@ class Estimate(BaseModel):
 class LabelSet:
     """Human labels for a set of items, possibly from several annotators.
 
-    ``matrix`` has shape ``(n_items, n_annotators)``; binary labels are ``1.0`` (pass) or
-    ``0.0`` (fail) and a missing label is ``nan``.
+    ``matrix`` has shape ``(n_items, n_annotators)`` and a missing label is ``nan``. Binary
+    labels are ``1.0`` (pass) or ``0.0`` (fail); ordinal labels are the whole numbers
+    themselves; nominal labels are codes (as floats) indexing ``categories``.
 
     Examples
     --------
@@ -92,7 +93,8 @@ class LabelSet:
     annotators: list[str]
     matrix: NDArray[np.float64]
     items: list[Item]
-    kind: Literal["binary"] = "binary"
+    kind: Literal["binary", "ordinal", "nominal"] = "binary"
+    categories: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Check that the matrix shape agrees with the ids and annotators."""

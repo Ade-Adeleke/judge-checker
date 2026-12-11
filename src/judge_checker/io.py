@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,114 @@ def parse_binary_label(value: object, *, where: str) -> int | None:
         f"{where}: label {value!r} is not on the binary scale; "
         "expected one of pass/fail, 1/0, true/false"
     )
+
+
+def parse_ordinal_label(value: object, *, where: str) -> int | None:
+    """Normalise an ordinal label (a whole number such as 1 to 5) to an ``int``.
+
+    Accepts ints, floats with an integer value, and strings such as ``"3"``, ``"3.0"`` and
+    ``" 4 "``. ``None`` and blank strings are missing.
+
+    Raises
+    ------
+    InputError
+        If the value is not a whole number (``2.5``, ``"high"``, ``True``, ``nan``).
+
+    Examples
+    --------
+    >>> parse_ordinal_label("3.0", where="f line 1")
+    3
+    >>> parse_ordinal_label(None, where="f line 1") is None
+    True
+    """
+    message = (
+        f"{where}: label {value!r} is not a whole number; "
+        "ordinal labels must be whole numbers such as 1 to 5"
+    )
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise InputError(message)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            raise InputError(message) from None
+    elif isinstance(value, float):
+        number = value
+    else:
+        raise InputError(message)
+    if not number.is_integer():
+        raise InputError(message)
+    return int(number)
+
+
+def parse_nominal_label(value: object, *, where: str) -> str | None:
+    """Normalise a nominal label (any category) to a trimmed string.
+
+    Text is trimmed (case is kept), whole numbers become ``"1"`` rather than ``"1.0"``,
+    booleans become ``"true"``/``"false"``. ``None``, blank strings and ``nan`` are missing.
+
+    Raises
+    ------
+    InputError
+        If the value is a list, object or other non-scalar.
+
+    Examples
+    --------
+    >>> parse_nominal_label(" safe ", where="f line 1")
+    'safe'
+    >>> parse_nominal_label(1.0, where="f line 1")
+    '1'
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return None
+        return str(int(value)) if value.is_integer() else repr(value)
+    raise InputError(f"{where}: label {value!r} must be text or a number")
+
+
+_KINDS = ("binary", "ordinal", "nominal")
+
+
+def _check_kind(kind: str) -> None:
+    if kind not in _KINDS:
+        raise InputError(f"unknown label kind {kind!r}; use one of {', '.join(_KINDS)}")
+
+
+def _parse_label(kind: str, value: object, where: str) -> int | str | None:
+    if kind == "binary":
+        return parse_binary_label(value, where=where)
+    if kind == "ordinal":
+        return parse_ordinal_label(value, where=where)
+    return parse_nominal_label(value, where=where)
+
+
+def _encode(
+    parsed: list[list[int | str | None]], kind: str
+) -> tuple[NDArray[np.float64], list[str]]:
+    """Turn parsed labels into the numeric matrix (nominal: codes) and the category list."""
+    categories: list[str] = []
+    if kind == "nominal":
+        categories = sorted({str(v) for row in parsed for v in row if v is not None})
+        code = {name: float(i) for i, name in enumerate(categories)}
+        values = [[np.nan if v is None else code[str(v)] for v in row] for row in parsed]
+    else:
+        values = [[np.nan if v is None else float(v) for v in row] for row in parsed]
+    return np.array(values, dtype=np.float64).reshape(len(parsed), -1), categories
 
 
 def read_records(path: str | os.PathLike[str]) -> list[tuple[int, dict[str, Any]]]:
@@ -190,7 +299,7 @@ def _columns(records: list[tuple[int, dict[str, Any]]]) -> list[str]:
     return list(seen)
 
 
-def load_labels(path: str | os.PathLike[str]) -> LabelSet:
+def load_labels(path: str | os.PathLike[str], *, kind: str = "binary") -> LabelSet:
     r"""Load binary human labels from a JSONL or CSV file.
 
     Two shapes are accepted, detected from the columns:
@@ -218,16 +327,17 @@ def load_labels(path: str | os.PathLike[str]) -> LabelSet:
     >>> ls.ids, ls.annotators, ls.matrix.tolist()
     (['a', 'b'], ['human'], [[1.0], [nan]])
     """
+    _check_kind(kind)
     records = read_records(path)
     name = Path(path).name
     columns = _columns(records)
     if "annotator" in columns and "label" in columns:
-        return _load_long(records, name)
-    return _load_wide(records, name, columns)
+        return _load_long(records, name, kind)
+    return _load_wide(records, name, columns, kind)
 
 
 def _load_wide(
-    records: list[tuple[int, dict[str, Any]]], name: str, columns: list[str]
+    records: list[tuple[int, dict[str, Any]]], name: str, columns: list[str], kind: str
 ) -> LabelSet:
     prefix = "human_label_"
     named = [c for c in columns if c.startswith(prefix) and len(c) > len(prefix)]
@@ -252,8 +362,8 @@ def _load_wide(
     ids: list[str] = []
     first_line: dict[str, int] = {}
     items: list[Item] = []
-    matrix = np.full((len(records), len(label_cols)), np.nan)
-    for row, (number, record) in enumerate(records):
+    parsed: list[list[int | str | None]] = []
+    for number, record in records:
         where = f"{name} line {number}"
         item_id = _record_id(record, where)
         if item_id in first_line:
@@ -263,10 +373,7 @@ def _load_wide(
             )
         first_line[item_id] = number
         ids.append(item_id)
-        for col, label_col in enumerate(label_cols):
-            parsed = parse_binary_label(record.get(label_col), where=where)
-            if parsed is not None:
-                matrix[row, col] = parsed
+        parsed.append([_parse_label(kind, record.get(c), where) for c in label_cols])
         if with_items:
             if _is_blank(record.get("output")):
                 raise InputError(f"{where}: 'output' is empty; fill it in or drop the column")
@@ -285,13 +392,21 @@ def _load_wide(
                     metadata={k: v for k, v in record.items() if k not in reserved},
                 )
             )
-    return LabelSet(ids=ids, annotators=annotators, matrix=matrix, items=items)
+    matrix, categories = _encode(parsed, kind)
+    return LabelSet(
+        ids=ids,
+        annotators=annotators,
+        matrix=matrix,
+        items=items,
+        kind=kind,  # type: ignore[arg-type]
+        categories=categories,
+    )
 
 
-def _load_long(records: list[tuple[int, dict[str, Any]]], name: str) -> LabelSet:
+def _load_long(records: list[tuple[int, dict[str, Any]]], name: str, kind: str) -> LabelSet:
     ids: dict[str, int] = {}
     annotators: dict[str, int] = {}
-    cells: dict[tuple[int, int], tuple[int, int | None]] = {}
+    cells: dict[tuple[int, int], tuple[int, int | str | None]] = {}
     for number, record in records:
         where = f"{name} line {number}"
         item_id = _record_id(record, where)
@@ -305,12 +420,19 @@ def _load_long(records: list[tuple[int, dict[str, Any]]], name: str) -> LabelSet
                 f"{where}: duplicate label for id {item_id!r} and annotator "
                 f"{str(annotator).strip()!r} (first seen on line {cells[(row, col)][0]})"
             )
-        cells[(row, col)] = (number, parse_binary_label(record.get("label"), where=where))
-    matrix = np.full((len(ids), len(annotators)), np.nan)
+        cells[(row, col)] = (number, _parse_label(kind, record.get("label"), where))
+    grid: list[list[int | str | None]] = [[None] * len(annotators) for _ in ids]
     for (row, col), (_, label) in cells.items():
-        if label is not None:
-            matrix[row, col] = label
-    return LabelSet(ids=list(ids), annotators=list(annotators), matrix=matrix, items=[])
+        grid[row][col] = label
+    matrix, categories = _encode(grid, kind)
+    return LabelSet(
+        ids=list(ids),
+        annotators=list(annotators),
+        matrix=matrix,
+        items=[],
+        kind=kind,  # type: ignore[arg-type]
+        categories=categories,
+    )
 
 
 def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> list[Verdict]:
