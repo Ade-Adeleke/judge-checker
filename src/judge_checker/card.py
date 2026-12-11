@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from judge_checker.stats.agreement import BinaryAgreement
+from judge_checker.stats.categorical import CategoricalAgreement
 
 
 class GateResult(BaseModel):
@@ -33,6 +34,8 @@ class JudgeCard(BaseModel):
     The card holds no timestamps and no absolute paths, so the same inputs and seed always
     give the same card. ``schema_version`` changes whenever a field is removed or its meaning
     changes. Undefined numbers are ``null`` in JSON (strict JSON has no ``NaN``).
+    ``interval_method`` is ``mixed`` when kappa intervals are analytic and alpha's is a
+    bootstrap (ordinal and nominal scales).
 
     Examples
     --------
@@ -45,16 +48,16 @@ class JudgeCard(BaseModel):
     schema_version: str = "1"
     judge_checker_version: str
     judge_id: str
-    label_kind: Literal["binary"] = "binary"
+    label_kind: Literal["binary", "ordinal", "nominal"] = "binary"
     labels_file: str
     verdicts_file: str
     annotator: str
     n_items_labelled: int = Field(ge=0)
     ci_level: float
-    interval_method: Literal["analytic", "bootstrap"]
+    interval_method: Literal["analytic", "bootstrap", "mixed"]
     bootstrap_resamples: int = Field(ge=0)
     seed: int
-    agreement: BinaryAgreement
+    agreement: BinaryAgreement | CategoricalAgreement
     gates: list[GateResult] = Field(default_factory=list)
 
     @property
