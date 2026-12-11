@@ -164,3 +164,45 @@ def test_many_items_many_annotators_is_fast() -> None:
     res = human_agreement(mat, names(5), kind="nominal", levels=[0, 1, 2, 3, 4], bootstrap=200)
     assert time.perf_counter() - start < 20
     assert 0 < res.fleiss_kappa.value < 1
+
+
+def _like_for_like(mat: np.ndarray, judge: np.ndarray) -> float:
+    kappas = []
+    for a in range(mat.shape[1]):
+        cons = combine_labels(np.delete(mat, a, axis=1)).labels
+        keep = ~np.isnan(mat[:, a]) & ~np.isnan(cons)
+        kappas.append(cohen_kappa_score(cons[keep], judge[keep]))
+    return float(np.mean(kappas))
+
+
+def test_judge_scored_against_the_same_leave_one_out_consensuses() -> None:
+    mat = panel(80, 3, seed=14)
+    judge = np.random.default_rng(14).integers(0, 2, size=80).astype(float)
+    res = human_agreement(mat, names(3), kind="binary", levels=[0, 1], bootstrap=100, judge=judge)
+    assert res.judge_like_for_like is not None
+    assert res.judge_like_for_like.value == pytest.approx(_like_for_like(mat, judge))
+    assert res.judge_like_for_like.n == res.ceiling.n
+    assert human_agreement(mat, names(3), kind="binary", levels=[0, 1], bootstrap=100)\
+        .judge_like_for_like is None  # fmt: skip
+
+
+@pytest.mark.parametrize("m", [3, 4, 5])
+def test_equally_accurate_judge_matches_the_ceiling(m: int) -> None:
+    rng = np.random.default_rng(m)
+    n = 20_000
+    truth = rng.integers(0, 2, size=n)
+    mat = np.where(rng.random((n, m)) < 0.8, truth[:, None], 1 - truth[:, None]).astype(float)
+    judge = np.where(rng.random(n) < 0.8, truth, 1 - truth).astype(float)
+    res = human_agreement(mat, names(m), kind="binary", levels=[0, 1], bootstrap=100, judge=judge)
+    assert res.judge_like_for_like is not None
+    assert abs(res.judge_like_for_like.value - res.ceiling.value) < 0.03
+
+
+def test_judge_must_line_up_and_be_complete() -> None:
+    mat = panel(20, 3, seed=15)
+    with pytest.raises(InputError, match="judge"):
+        human_agreement(mat, names(3), kind="binary", levels=[0, 1], bootstrap=100, judge=[1, 0])
+    with pytest.raises(InputError, match="judge"):
+        human_agreement(
+            mat, names(3), kind="binary", levels=[0, 1], bootstrap=100, judge=[NAN] * 20
+        )

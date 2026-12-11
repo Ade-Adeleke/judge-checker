@@ -42,7 +42,8 @@ All notable changes to this project are documented here. The format follows
   or `"unanimous"`, `min_labels`), excludes and counts ties, and `--combine`/`--min-labels`
   expose this. `annotator=` still picks one annotator.
 - `human_agreement` on the card for two or more annotators: Fleiss' kappa, Krippendorff's alpha
-  with missing data, per-annotator kappas and the leave-one-annotator-out human ceiling, with
+  with missing data, per-annotator kappas, the leave-one-annotator-out human ceiling and the judge scored on the
+  same footing (`judge_like_for_like`), with
   seeded bootstrap intervals; Fleiss' kappa is checked against statsmodels and alpha against
   the `krippendorff` package.
 - Seeded three-annotator example dataset (`examples/multi_*.jsonl`).

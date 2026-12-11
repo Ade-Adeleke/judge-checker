@@ -166,3 +166,12 @@ def test_bad_options_before_reading_files() -> None:
         validate("nope.csv", "nope2.csv", combine="median")  # type: ignore[arg-type]
     with pytest.raises(InputError, match="min_labels"):
         validate("nope.csv", "nope2.csv", min_labels=0)
+
+
+def test_card_reports_judge_like_for_like_with_the_ceiling(tmp_path: Path) -> None:
+    labels, verdicts = write(tmp_path, ROWS)
+    card = validate(labels, verdicts)
+    h = card.human_agreement
+    assert h is not None and h.judge_like_for_like is not None
+    assert h.judge_like_for_like.n == h.ceiling.n
+    assert JudgeCard.model_validate_json(card.to_json()).human_agreement == h

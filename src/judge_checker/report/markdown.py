@@ -150,6 +150,13 @@ def render_markdown(card: JudgeCard) -> str:
             (f"Krippendorff's alpha ({h.alpha_level})", h.krippendorff_alpha),
             (f"Human ceiling (mean leave-one-annotator-out {kappa_text})", h.ceiling),
         ]
+        if h.judge_like_for_like is not None:
+            human_rows.append(
+                (
+                    "Judge against the same leave-one-annotator-out consensuses",
+                    h.judge_like_for_like,
+                )
+            )
         lines += [
             "",
             "## Human agreement",
@@ -177,9 +184,16 @@ def render_markdown(card: JudgeCard) -> str:
         )
         lines += [
             "",
-            f"Judge kappa: {_number(judge_kappa.value)}; "
-            f"human ceiling: {_number(h.ceiling.value)}.",
+            f"Judge kappa against the consensus: {_number(judge_kappa.value)}.",
         ]
+        if h.judge_like_for_like is not None:
+            lines += [
+                "",
+                "The ceiling averages each annotator against the consensus of the *others*, which "
+                "leaves out items where the others tie. Judge against the same leave-one-annotator-"
+                f"out consensuses: {_number(h.judge_like_for_like.value)} "
+                f"({_interval(h.judge_like_for_like)}); human ceiling: {_number(h.ceiling.value)}.",
+            ]
         if h.warnings:
             lines += [""] + [f"- {_text(w)}" for w in h.warnings]
     if a.warnings:

@@ -136,6 +136,7 @@ def validate(
         )
 
     judge = align_verdicts(label_set, verdict_list)
+    all_judge = judge
     ids = label_set.ids
     if column >= 0:
         human = label_set.matrix[:, column]
@@ -232,6 +233,7 @@ def validate(
             levels=human_levels,
             rule=combine,
             min_labels=min_labels,
+            judge=all_judge,
             ci=ci,
             bootstrap=bootstrap or 1000,
             seed=seed,

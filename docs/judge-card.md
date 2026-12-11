@@ -79,11 +79,12 @@ stay in `agreement.confusion.n_excluded` (or `n_excluded` on ordinal and nominal
 | `annotators`, `rule`, `min_labels` | The annotators, and the consensus rule and minimum used for the ceiling. |
 | `fleiss_kappa` | Fleiss' kappa over the items labelled by every annotator (`n` is that count); `null` when no item was. |
 | `krippendorff_alpha`, `alpha_level` | Alpha over every item with two or more labels; `ordinal` level on ordinal scales, `nominal` otherwise. |
-| `ceiling`, `ceiling_kappa` | The mean over annotators of their kappa against the consensus of the others. `ceiling_kappa` is `weighted_kappa` for ordinal scales and `cohen_kappa` otherwise: the same kappa the judge is gated on, so the two are comparable. |
+| `ceiling`, `ceiling_kappa` | The mean over annotators of their kappa against the consensus of the others. `ceiling_kappa` is `weighted_kappa` for ordinal scales and `cohen_kappa` otherwise: the same kappa the judge is gated on. |
+| `judge_like_for_like` | The judge's kappa against each annotator's leave-one-annotator-out consensus (on the items that annotator labelled), averaged. Compare this, not the judge's kappa against the full consensus, with `ceiling`: leave-one-out consensuses drop the items where the others tie, so the two figures are scored on different items. |
 | `per_annotator` | One `{annotator, kappa}` per annotator: that annotator against the consensus of the others. |
 | `n_resamples` | Bootstrap resamples (the `--bootstrap` value, or 1000 when it is 0 or unset). |
 | `warnings` | Anything undefined or averaged over fewer annotators. |
 
-All intervals here are seeded item-level percentile bootstraps. A judge kappa near the ceiling
-means the judge agrees with the consensus about as well as a human annotator does with the
-others; a judge far below it is the weak link, not label noise.
+All intervals here are seeded item-level percentile bootstraps. A `judge_like_for_like` near the
+`ceiling` means the judge agrees with the consensus about as well as a human annotator does
+with the others; one far below it means the judge is doing worse than a typical human.

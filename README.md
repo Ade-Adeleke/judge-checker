@@ -93,7 +93,7 @@ The `--fail-under-kappa` gate uses the weighted kappa for ordinal scales.
 When the labels file has several annotators (`human_label_<name>` columns, or long format), the
 judge is compared with their **consensus**: the label most annotators gave. Items where the
 annotators tie are excluded and counted. The card also shows how well the humans agree with
-each other, a useful yardstick for how much agreement to expect from a judge:
+each other, a yardstick for how much agreement to expect from a judge:
 
 ```bash
 judge-checker validate \
@@ -122,17 +122,20 @@ judge-checker validate \
 
 | Statistic | Estimate | 95% CI | n |
 |---|---|---|---|
-| Fleiss' kappa | 0.654 | 0.561 to 0.741 | 161 |
-| Krippendorff's alpha (nominal) | 0.682 | 0.592 to 0.759 | 199 |
-| Human ceiling (mean leave-one-annotator-out Cohen's kappa) | 0.800 | 0.727 to 0.857 | 199 |
+| Fleiss' kappa | 0.654 | 0.563 to 0.737 | 161 |
+| Krippendorff's alpha (nominal) | 0.682 | 0.597 to 0.759 | 199 |
+| Human ceiling (mean leave-one-annotator-out Cohen's kappa) | 0.800 | 0.734 to 0.857 | 199 |
+| Judge against the same leave-one-annotator-out consensuses | 0.595 | 0.475 to 0.699 | 199 |
 
 | Annotator | Kappa against the others | 95% CI | n |
 |---|---|---|---|
-| ann1 | 0.798 | 0.703 to 0.884 | 162 |
-| ann2 | 0.796 | 0.697 to 0.883 | 158 |
-| ann3 | 0.806 | 0.703 to 0.895 | 157 |
+| ann1 | 0.798 | 0.701 to 0.883 | 162 |
+| ann2 | 0.796 | 0.699 to 0.881 | 158 |
+| ann3 | 0.806 | 0.708 to 0.889 | 157 |
 
-Judge kappa: 0.528; human ceiling: 0.800.
+Judge kappa against the consensus: 0.528.
+
+The ceiling averages each annotator against the consensus of the *others*, which leaves out items where the others tie. Judge against the same leave-one-annotator-out consensuses: 0.595 (0.475 to 0.699); human ceiling: 0.800.
 
 - Fleiss' kappa uses only the 161 items labelled by every annotator (of 200 items with any label).
 
@@ -141,10 +144,14 @@ Judge kappa: 0.528; human ceiling: 0.800.
 - 3 items where the annotators tied or disagreed were excluded.
 ```
 
-Here the judge's kappa (0.53) is well below the humans' own ceiling (0.80), so the judge agrees with the
-consensus less well than a typical human annotator does with the others. Use
-`--combine unanimous` to keep only items every annotator agrees on, `--min-labels N` to require at least `N` labels per item, and `--annotator NAME` to
-compare with one annotator instead.
+The judge's kappa against the full consensus (0.53) is not directly comparable with the
+ceiling (0.80), because each annotator is scored only on items where the *other* annotators do
+not tie. The card therefore also scores the judge against those same leave-one-annotator-out
+consensuses (0.60): the like-for-like figure to set beside the ceiling. Here the judge agrees
+with the consensus less well than a typical human annotator does with the others. Use
+`--combine unanimous` to keep only items every annotator agrees on, `--min-labels N` to
+require at least `N` labels per item, and `--annotator NAME` to compare with one annotator
+instead.
 
 ### Options
 
@@ -210,7 +217,8 @@ analytic; alpha's interval is a seeded bootstrap over items.
 most-voted label; `unanimous`: everyone agrees; ties are excluded, counted and never broken at
 random). The card adds Fleiss' kappa (items labelled by every annotator), Krippendorff's alpha
 (every item with two or more labels, so missing labels are fine), and the human ceiling: each
-annotator's kappa against the consensus of the others, averaged. These intervals are seeded
+annotator's kappa against the consensus of the others, averaged; and the judge scored on that
+same footing, so the two can be compared. These intervals are seeded
 item-level bootstraps (1000 resamples unless `--bootstrap` says otherwise).
 
 Kappa is checked against scikit-learn, its standard error and Fleiss' kappa against statsmodels

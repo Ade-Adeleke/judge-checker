@@ -188,7 +188,11 @@ class HumanAgreement(BaseModel):
     ``fleiss_kappa`` uses the items labelled by every annotator; ``krippendorff_alpha`` uses
     every item with two or more labels. The ``ceiling`` is the mean over annotators of their
     kappa against the consensus of the others (``ceiling_kappa`` names the kappa: Cohen's, or
-    quadratic weighted for ordinal scales), the figure a judge's kappa can be compared with.
+    quadratic weighted for ordinal scales). Those leave-one-out consensuses drop the items where
+    the other annotators tie, so the ceiling is not directly comparable with the judge's kappa
+    against the full consensus. ``judge_like_for_like`` puts the judge on the same footing: its
+    kappa against each leave-one-out consensus (on the items that annotator labelled), averaged;
+    it is present when the judge's verdicts were supplied.
     All intervals are seeded item-level percentile bootstraps over ``n_resamples`` resamples.
     """
 
@@ -200,6 +204,7 @@ class HumanAgreement(BaseModel):
     alpha_level: Literal["nominal", "ordinal"]
     ceiling: Estimate
     ceiling_kappa: Literal["cohen_kappa", "weighted_kappa"]
+    judge_like_for_like: Estimate | None = None
     per_annotator: list[AnnotatorKappa]
     n_resamples: int = Field(ge=100)
     warnings: list[str] = Field(default_factory=list)
@@ -216,6 +221,7 @@ def human_agreement(
     levels: Sequence[float],
     rule: Literal["majority", "unanimous"] = "majority",
     min_labels: int = 1,
+    judge: ArrayLike | None = None,
     ci: float = 0.95,
     bootstrap: int = 1000,
     seed: int = 0,
@@ -259,8 +265,17 @@ def human_agreement(
     k = int(lv.size)
     m = values.shape[1]
     idx = level_index(values, lv)
+    if judge is not None:
+        verdicts = np.asarray(judge, dtype=np.float64)
+        if verdicts.shape != (values.shape[0],) or np.isnan(verdicts).any():
+            raise InputError(
+                "judge must have one verdict per item, none missing, to compare with the ceiling"
+            )
+        idx = np.hstack([idx, level_index(verdicts[:, None], lv)])
     unique_rows, unique_counts = np.unique(idx, axis=0, return_counts=True)
     pat = np.asarray(unique_rows, dtype=np.int64)
+    jpat = pat[:, m] if judge is not None else None
+    pat = pat[:, :m]
     cnt = np.asarray(unique_counts, dtype=np.float64)
     n_items = float(cnt.sum())
     n_pat = pat.shape[0]
@@ -297,6 +312,7 @@ def human_agreement(
 
     # Ceiling: each annotator against the consensus of the others
     cell_ind: list[sparse.csr_matrix] = []
+    judge_ind: list[sparse.csr_matrix] = []
     for a in range(m):
         cons = combine_labels(
             np.delete(pat_values, a, axis=1), rule=rule, min_labels=min_labels
@@ -308,13 +324,19 @@ def human_agreement(
                 (np.ones(ok.size), (ok, pat[ok, a] * k + cons_idx[ok])), shape=(n_pat, k * k)
             )
         )
+        if jpat is not None:
+            judge_ind.append(
+                sparse.csr_matrix(
+                    (np.ones(ok.size), (ok, cons_idx[ok] * k + jpat[ok])), shape=(n_pat, k * k)
+                )
+            )
     used_any = np.zeros(n_pat, dtype=bool)
     for s_a in cell_ind:
         used_any |= np.asarray(s_a.sum(axis=1)).ravel() > 0
 
     def statistics(
         w: NDArray[np.float64],
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
         with np.errstate(divide="ignore", invalid="ignore"):
             comp = w * complete
             n_c = comp.sum(axis=1)
@@ -330,7 +352,17 @@ def human_agreement(
                 for s_a in cell_ind
             ]
         )
-        return np.asarray(fleiss), alpha, kappas
+        judge_kappas = (
+            np.stack(
+                [
+                    kappa_statistic(np.asarray((s_j.T @ w.T).T).reshape(-1, k, k), weights)
+                    for s_j in judge_ind
+                ]
+            )
+            if judge_ind
+            else np.empty((0, w.shape[0]))
+        )
+        return np.asarray(fleiss), alpha, kappas, judge_kappas
 
     def mean_defined(kappas: NDArray[np.float64]) -> NDArray[np.float64]:
         defined = ~np.isnan(kappas)
@@ -338,7 +370,7 @@ def human_agreement(
         count = defined.sum(axis=0)
         return np.asarray(np.where(count > 0, total / np.maximum(count, 1), np.nan))
 
-    point_f, point_a, point_k = (x[..., 0] for x in statistics(cnt[None, :]))
+    point_f, point_a, point_k, point_j = (x[..., 0] for x in statistics(cnt[None, :]))
     point_ceiling = float(mean_defined(point_k[:, None])[0])
 
     rng = np.random.default_rng(seed)
@@ -352,6 +384,7 @@ def human_agreement(
     rep_a = np.concatenate([p[1] for p in parts])
     rep_k = np.concatenate([p[2] for p in parts], axis=1)
     rep_c = mean_defined(rep_k)
+    rep_j = np.concatenate([p[3] for p in parts], axis=1)
 
     warnings: list[str] = []
     suffix = f"bootstrap percentile interval over {bootstrap} item resamples"
@@ -433,6 +466,15 @@ def human_agreement(
         f"Human ceiling: mean leave-one-annotator-out {kappa_text}",
         "the ceiling",
     )
+    like_for_like = None
+    if judge is not None:
+        like_for_like = estimate(
+            float(mean_defined(point_j[:, None])[0]),
+            mean_defined(rep_j),
+            int(cnt[used_any].sum()),
+            f"Judge {kappa_text} against the same leave-one-annotator-out consensuses",
+            "the judge's like-for-like kappa",
+        )
     return HumanAgreement(
         annotators=[str(x) for x in annotators],
         rule=rule,
@@ -442,6 +484,7 @@ def human_agreement(
         alpha_level=alpha_level,
         ceiling=ceiling,
         ceiling_kappa=kappa_name,
+        judge_like_for_like=like_for_like,
         per_annotator=per_annotator,
         n_resamples=bootstrap,
         warnings=warnings,

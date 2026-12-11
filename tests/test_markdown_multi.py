@@ -45,3 +45,8 @@ def test_items_line_accounts_for_every_excluded_item(tmp_path: Path) -> None:
         "- Items: 6 used of 8 labelled "
         "(1 excluded: missing human label; 1 excluded: no consensus label)"
     ) in md
+
+
+def test_markdown_compares_like_for_like(tmp_path: Path) -> None:
+    md = card_md(tmp_path)
+    assert "Judge against the same leave-one-annotator-out consensuses" in md
