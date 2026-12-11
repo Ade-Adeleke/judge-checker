@@ -120,7 +120,7 @@ def test_nominal_multi_annotator_shares_categories(tmp_path: Path) -> None:
 def test_unknown_kind_errors(tmp_path: Path) -> None:
     p = write_jsonl(tmp_path / "l.jsonl", [{"id": "a", "human_label": 1}])
     with pytest.raises(InputError, match="binary.*ordinal.*nominal"):
-        load_labels(p, kind="pairwise")
+        load_labels(p, kind="triple")
 
 
 def test_binary_default_unchanged(tmp_path: Path) -> None:

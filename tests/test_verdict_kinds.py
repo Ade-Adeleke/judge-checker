@@ -75,7 +75,7 @@ def test_unknown_verdict_kind_errors(tmp_path: Path) -> None:
     p = tmp_path / "v.csv"
     p.write_text("id,judge_label\na,1\n")
     with pytest.raises(InputError, match="unknown label kind"):
-        load_verdicts(p, kind="pairwise")
+        load_verdicts(p, kind="triple")
 
 
 def test_category_names_adds_judge_only_categories_sorted() -> None:

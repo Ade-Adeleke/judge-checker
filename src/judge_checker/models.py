@@ -80,7 +80,7 @@ class LabelSet:
 
     ``matrix`` has shape ``(n_items, n_annotators)`` and a missing label is ``nan``. Binary
     labels are ``1.0`` (pass) or ``0.0`` (fail); ordinal labels are the whole numbers
-    themselves; nominal labels are codes (as floats) indexing ``categories``.
+    themselves; nominal and pairwise labels are codes (as floats) indexing ``categories``.
 
     Examples
     --------
@@ -93,7 +93,7 @@ class LabelSet:
     annotators: list[str]
     matrix: NDArray[np.float64]
     items: list[Item]
-    kind: Literal["binary", "ordinal", "nominal"] = "binary"
+    kind: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary"
     categories: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
