@@ -3,6 +3,9 @@
 Placeholder release. The project is in early development.
 """
 
+from judge_checker._version import __version__
+from judge_checker.api import validate
+from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
 from judge_checker.io import align_verdicts, load_labels, load_verdicts
 from judge_checker.models import Estimate, Item, LabelSet, Verdict
@@ -13,9 +16,10 @@ from judge_checker.stats.agreement import (
     confusion_matrix,
 )
 
-__version__ = "0.0.1"
-
 __all__ = [
+    "GateResult",
+    "JudgeCard",
+    "validate",
     "BinaryAgreement",
     "ConfusionMatrix",
     "binary_agreement",

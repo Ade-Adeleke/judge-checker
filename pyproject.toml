@@ -43,6 +43,9 @@ dev = [
   "krippendorff",
 ]
 
+[project.scripts]
+judge-checker = "judge_checker.cli:app"
+
 [project.urls]
 Repository = "https://github.com/Ade-Adeleke/judge-checker"
 

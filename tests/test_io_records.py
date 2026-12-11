@@ -135,3 +135,10 @@ def test_csv_field_larger_than_default_limit_loads(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("value", "expected"), [("1.0", 1), ("0.0", 0)])
 def test_parse_binary_accepts_float_strings(value: str, expected: int) -> None:
     assert parse_binary_label(value, where="f line 1") == expected
+
+
+def test_jsonl_lone_surrogate_is_an_input_error(tmp_path: Path) -> None:
+    p = tmp_path / "a.jsonl"
+    p.write_text('{"id": "a", "note": "\\ud800"}\n', encoding="utf-8")
+    with pytest.raises(InputError, match=r"a\.jsonl line 1: .*(text|character)"):
+        read_records(p)

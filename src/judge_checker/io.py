@@ -118,6 +118,13 @@ def _read_jsonl(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
             raise InputError(f"{name} line {number}: invalid JSON ({exc.msg})") from exc
         if not isinstance(obj, dict):
             raise InputError(f"{name} line {number}: expected a JSON object per line")
+        try:
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise InputError(
+                f"{name} line {number}: contains text that is not valid Unicode (a lone "
+                "surrogate escape such as \\ud800); fix or remove that character"
+            ) from exc
         out.append((number, obj))
     return out
 
@@ -334,7 +341,7 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
             f"{name}: needs 'id' and 'judge_label' columns (columns: {', '.join(columns)})"
         )
     out: list[Verdict] = []
-    first_line: dict[tuple[str, int], int] = {}
+    first_line: dict[tuple[str, str, int], int] = {}
     for number, record in records:
         where = f"{name} line {number}"
         item_id = _record_id(record, where)
@@ -351,14 +358,15 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
             raise InputError(f"{where}: sample_index {raw_index!r} is not an integer") from None
         if sample_index < 0:
             raise InputError(f"{where}: sample_index must be 0 or more, got {sample_index}")
-        key = (item_id, sample_index)
+        row_judge = record.get("judge_id")
+        row_judge_id = judge_id if _is_blank(row_judge) else str(row_judge).strip()
+        key = (row_judge_id, item_id, sample_index)
         if key in first_line:
             raise InputError(
                 f"{where}: duplicate verdict for id {item_id!r} sample {sample_index} "
                 f"(first seen on line {first_line[key]})"
             )
         first_line[key] = number
-        row_judge = record.get("judge_id")
         raw = record.get("raw")
         out.append(
             Verdict(
@@ -366,7 +374,7 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
                 label=label,
                 raw=None if _is_blank(raw) else str(raw),
                 sample_index=sample_index,
-                judge_id=judge_id if _is_blank(row_judge) else str(row_judge).strip(),
+                judge_id=row_judge_id,
             )
         )
     return out

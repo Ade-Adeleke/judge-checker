@@ -22,3 +22,13 @@ All notable changes to this project are documented here. The format follows
   Fleiss-Cohen-Everitt intervals and an optional seeded item-level bootstrap.
 - `Estimate` can hold `nan` for undefined statistics and round-trips it through JSON.
 - README now documents installation, the Python API, statistics and input formats.
+- `judge-checker validate` command: `--labels`, `--verdicts`, `--out`, `--format`, `--seed`,
+  `--ci`, `--bootstrap`, `--annotator`, `--judge-id` and `--fail-under-kappa`, with exit codes
+  0 (ok), 1 (gate failed) and 2 (usage or input error).
+- `JudgeCard` (versioned with `schema_version`) and `validate()`; strict JSON and Markdown
+  renderings; `docs/judge-card.md`.
+- README now documents the CLI, options, exit codes, a CI snippet and the Python API.
+
+### Changed
+
+- Undefined estimates are written as `null` in JSON (strict JSON) instead of `NaN`.

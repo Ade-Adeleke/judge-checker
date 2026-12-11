@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Item(BaseModel):
@@ -46,7 +46,8 @@ class Verdict(BaseModel):
 class Estimate(BaseModel):
     """A point estimate with its confidence interval, method name and sample size.
 
-    An undefined statistic is stored as ``nan`` and survives a JSON round trip.
+    An undefined statistic is stored as ``nan``. In JSON it is written as ``null`` (strict JSON
+    has no ``NaN``) and ``null`` is read back as ``nan``.
 
     Examples
     --------
@@ -54,14 +55,17 @@ class Estimate(BaseModel):
     0.95
     """
 
-    model_config = ConfigDict(ser_json_inf_nan="constants")
-
     value: float
     ci_low: float
     ci_high: float
     method: str
     n: int = Field(ge=0)
     ci_level: float = Field(default=0.95, gt=0.0, lt=1.0)
+
+    @field_validator("value", "ci_low", "ci_high", mode="before")
+    @classmethod
+    def _null_is_nan(cls, v: object) -> object:
+        return float("nan") if v is None else v
 
     @model_validator(mode="after")
     def _interval_is_ordered(self) -> Estimate:
