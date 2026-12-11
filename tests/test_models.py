@@ -1,3 +1,4 @@
+import json
 import math
 
 import numpy as np
@@ -63,3 +64,20 @@ def test_estimate_nan_round_trips_json() -> None:
     e = Estimate(value=nan, ci_low=nan, ci_high=nan, method="m", n=0)
     back = Estimate.model_validate_json(e.model_dump_json())
     assert math.isnan(back.value) and math.isnan(back.ci_low) and math.isnan(back.ci_high)
+
+
+def test_estimate_json_is_strict() -> None:
+    nan = float("nan")
+    text = Estimate(value=nan, ci_low=nan, ci_high=nan, method="m", n=0).model_dump_json()
+
+    def reject(token: str) -> None:
+        raise AssertionError(f"non-strict JSON token {token}")
+
+    parsed = json.loads(text, parse_constant=reject)
+    assert (parsed["value"], parsed["ci_low"], parsed["ci_high"]) == (None, None, None)
+
+
+def test_estimate_null_reads_back_as_nan() -> None:
+    text = '{"value": null, "ci_low": null, "ci_high": null, "method": "m", "n": 0}'
+    e = Estimate.model_validate_json(text)
+    assert math.isnan(e.value) and math.isnan(e.ci_low) and math.isnan(e.ci_high)
