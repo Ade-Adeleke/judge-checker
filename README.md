@@ -6,8 +6,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 
 > **Status: early development.** The 0.0.1 release on PyPI is a placeholder. From a clone you
 > can already validate a judge against human labels on pass/fail, ordinal (for example 1 to 5)
-> and nominal scales: `judge-checker validate` writes a judge card (JSON and Markdown). Running
-> judges, corrected pass rates and bias probes are planned.
+> and nominal scales, from one annotator or several: `judge-checker validate` writes a judge card
+> (JSON and Markdown). Running judges, corrected pass rates and bias probes are planned.
 
 ## Quick start
 
@@ -88,6 +88,64 @@ The scale is the whole numbers from the lowest to the highest score seen; declar
 A scale may have at most 101 levels (enough for 0 to 100 scores), so a mistyped score such as `100000` is an error rather than a hang. If the judge uses a nominal category no human used, the card warns, since it is often a spelling difference such as `1.0` against `1`.
 The `--fail-under-kappa` gate uses the weighted kappa for ordinal scales.
 
+### Several annotators
+
+When the labels file has several annotators (`human_label_<name>` columns, or long format), the
+judge is compared with their **consensus**: the label most annotators gave. Items where the
+annotators tie are excluded and counted. The card also shows how well the humans agree with
+each other, a useful yardstick for how much agreement to expect from a judge:
+
+```bash
+judge-checker validate \
+  --labels examples/multi_labels.jsonl --verdicts examples/multi_verdicts.jsonl
+```
+
+```text
+# Judge card: judge
+
+- Labels: multi_labels.jsonl (annotator: consensus (majority of 3 annotators: ann1, ann2, ann3))
+- Verdicts: multi_verdicts.jsonl
+- Items: 197 used of 200 labelled (3 excluded: no consensus label)
+
+## Agreement with human labels
+
+| Statistic | Estimate | 95% CI | n |
+|---|---|---|---|
+| Percent agreement (not chance-corrected) | 0.766 | 0.703 to 0.820 | 197 |
+| Cohen's kappa | 0.528 | 0.408 to 0.647 | 197 |
+| Sensitivity | 0.782 | 0.696 to 0.849 | 110 |
+| Specificity | 0.747 | 0.647 to 0.827 | 87 |
+
+...
+
+## Human agreement
+
+| Statistic | Estimate | 95% CI | n |
+|---|---|---|---|
+| Fleiss' kappa | 0.654 | 0.561 to 0.741 | 161 |
+| Krippendorff's alpha (nominal) | 0.682 | 0.592 to 0.759 | 199 |
+| Human ceiling (mean leave-one-annotator-out Cohen's kappa) | 0.800 | 0.727 to 0.857 | 199 |
+
+| Annotator | Kappa against the others | 95% CI | n |
+|---|---|---|---|
+| ann1 | 0.798 | 0.703 to 0.884 | 162 |
+| ann2 | 0.796 | 0.697 to 0.883 | 158 |
+| ann3 | 0.806 | 0.703 to 0.895 | 157 |
+
+Judge kappa: 0.528; human ceiling: 0.800.
+
+- Fleiss' kappa uses only the 161 items labelled by every annotator (of 200 items with any label).
+
+## Warnings
+
+- 3 items where the annotators tied or disagreed were excluded.
+```
+
+Here the judge's kappa (0.53) is well below the humans' own ceiling (0.80), so the judge agrees with the
+consensus less well than a typical human annotator does with the others. Use
+`--combine unanimous` to keep only items every annotator agrees on, `--min-labels N` to require at least `N` labels per item, and `--annotator NAME` to
+compare with one annotator instead.
+
 ### Options
 
 | Flag | Meaning |
@@ -98,7 +156,9 @@ The `--fail-under-kappa` gate uses the weighted kappa for ordinal scales.
 | `--scale binary\|ordinal\|nominal` | The label scale (default `binary`). |
 | `--levels MIN-MAX` | Ordinal scale, such as `1-5` (default: the scores seen). |
 | `--bootstrap N --seed S` | Seeded bootstrap over items (`N` from 100 to 1,000,000; `S` of 0 or more). Default: off for binary (analytic intervals); 1000 resamples for Krippendorff's alpha on ordinal and nominal scales. |
-| `--annotator NAME` | Which annotator to compare with, when the labels file has several. |
+| `--annotator NAME` | Compare with one annotator. Default: their consensus when the file has several. |
+| `--combine majority\|unanimous` | How several annotators become one label (default `majority`; ties and disagreements are excluded and counted). |
+| `--min-labels N` | Exclude items with fewer than `N` labels (default 1). |
 | `--judge-id NAME` | Which judge to validate when the verdicts file has a `judge_id` column with several judges; otherwise just a name for the judge. |
 | `--fail-under-kappa X` | Exit with code 1 if kappa is below `X` or cannot be computed (quadratic weighted kappa for ordinal, Cohen's kappa otherwise). |
 
@@ -146,8 +206,15 @@ standard error for kappa) or a seeded bootstrap over items.
 Krippendorff's alpha (ordinal or nominal level) and the confusion matrix. Kappa intervals are
 analytic; alpha's interval is a seeded bootstrap over items.
 
-Kappa is checked against scikit-learn, its standard error against statsmodels and alpha
-against the `krippendorff` package in the test suite. Statistics that cannot be computed (for
+**Several annotators:** the judge is compared with the consensus label (`majority`: the single
+most-voted label; `unanimous`: everyone agrees; ties are excluded, counted and never broken at
+random). The card adds Fleiss' kappa (items labelled by every annotator), Krippendorff's alpha
+(every item with two or more labels, so missing labels are fine), and the human ceiling: each
+annotator's kappa against the consensus of the others, averaged. These intervals are seeded
+item-level bootstraps (1000 resamples unless `--bootstrap` says otherwise).
+
+Kappa is checked against scikit-learn, its standard error and Fleiss' kappa against statsmodels
+and alpha against the `krippendorff` package in the test suite. Statistics that cannot be computed (for
 example specificity when humans marked nothing fail) are reported as undefined with a warning,
 never as a silent zero.
 
@@ -164,12 +231,12 @@ file has several judges in a `judge_id` column, pick one with `--judge-id`.
 
 Labels depend on the scale. Binary: `pass`/`fail`, `1`/`0` or `true`/`false` in any case.
 Ordinal: whole numbers (`3`, `"3"` and `3.0` are the same). Nominal: any text or numbers
-(trimmed, case-sensitive). An empty cell is a missing human label; the judge must answer every
-item. Bad input fails with the file name and line number.
+(trimmed, case-sensitive). An empty cell is a missing human label (with several annotators, an
+annotator who skipped an item); the judge must answer every item. Bad input fails with the file name and line number.
 
 ## Planned
 
-- Pairwise (A/B) labels, combining several annotators, Fleiss' kappa and a human ceiling
+- Pairwise (A/B) labels
 - Running judges (LLM) and consistency checks
 - Pass rates corrected for the judge's error rate, with confidence intervals
 - Bias probes (position, length, self-preference)

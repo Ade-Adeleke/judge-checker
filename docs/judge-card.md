@@ -18,14 +18,15 @@ meaning changes. Adding a field does not change it.
 | `judge_id` | The judge validated: `--judge-id` (selects rows when the verdicts file names several judges), the verdicts' `judge_id` column, or `judge`. |
 | `label_kind` | `binary`, `ordinal` or `nominal` (the `--scale`). |
 | `labels_file`, `verdicts_file` | File base names only. |
-| `annotator` | Whose human labels were compared with the judge. |
+| `annotator` | Whose human labels were compared with the judge: one annotator's name, or `consensus (majority of 3 annotators: a, b, c)` (or `unanimous`) when the labels file has several and `--annotator` was not given. |
 | `n_items_labelled` | Items in the labels file, including those with a missing label. |
 | `ci_level` | Confidence level of every interval. |
-| `interval_method` | `analytic`, `bootstrap` (binary with `--bootstrap`) or `mixed` (ordinal and nominal: kappa and percent agreement analytic, alpha bootstrap). |
+| `interval_method` | `analytic`, `bootstrap` (binary with `--bootstrap`) or `mixed` (kappa and percent agreement analytic, with a bootstrap alongside: Krippendorff's alpha on ordinal and nominal scales, or the `human_agreement` block when there are several annotators). |
 | `bootstrap_resamples`, `seed` | Bootstrap settings (`0` resamples for analytic intervals; for ordinal and nominal scales the default is 1000, used for alpha). |
 | `agreement.confusion` | `tp`, `fn`, `fp`, `tn` (human pass is the positive class) and `n_excluded` (items dropped for a missing human label). |
 | `agreement.percent_agreement`, `cohen_kappa`, `sensitivity`, `specificity`, `false_pass_rate`, `false_fail_rate` | Each an estimate: `value`, `ci_low`, `ci_high`, `method`, `n`, `ci_level`. |
 | `agreement.warnings` | Plain sentences about anything undefined or less trustworthy. |
+| `human_agreement` | Present only when the labels file has several annotators (left out of the JSON otherwise); see below. |
 | `gates` | One entry per CI gate: `name`, `threshold`, `value`, `passed`. Empty without gate flags. |
 
 ## Undefined values
@@ -62,3 +63,27 @@ ones:
 `--fail-under-kappa` gates `weighted_kappa` for ordinal cards and `cohen_kappa` otherwise; the
 gate `name` says which. Cohen's kappa and weighted kappa are `0` with an undefined interval when
 humans or the judge used a single category, and undefined when both did.
+
+## Several annotators
+
+When the labels file has two or more annotators the judge is compared with their consensus
+(`--combine majority`, the default: the single most-voted label; or `unanimous`). Items with no
+consensus (a tie or, for `unanimous`, any disagreement) or fewer than `--min-labels` labels are
+excluded before the statistics, and `agreement.warnings` says how many. Items nobody labelled
+stay in `agreement.confusion.n_excluded` (or `n_excluded` on ordinal and nominal cards).
+
+`human_agreement` (present whenever there are two or more annotators, even with `--annotator`):
+
+| Field | Meaning |
+|---|---|
+| `annotators`, `rule`, `min_labels` | The annotators, and the consensus rule and minimum used for the ceiling. |
+| `fleiss_kappa` | Fleiss' kappa over the items labelled by every annotator (`n` is that count); `null` when no item was. |
+| `krippendorff_alpha`, `alpha_level` | Alpha over every item with two or more labels; `ordinal` level on ordinal scales, `nominal` otherwise. |
+| `ceiling`, `ceiling_kappa` | The mean over annotators of their kappa against the consensus of the others. `ceiling_kappa` is `weighted_kappa` for ordinal scales and `cohen_kappa` otherwise: the same kappa the judge is gated on, so the two are comparable. |
+| `per_annotator` | One `{annotator, kappa}` per annotator: that annotator against the consensus of the others. |
+| `n_resamples` | Bootstrap resamples (the `--bootstrap` value, or 1000 when it is 0 or unset). |
+| `warnings` | Anything undefined or averaged over fewer annotators. |
+
+All intervals here are seeded item-level percentile bootstraps. A judge kappa near the ceiling
+means the judge agrees with the consensus about as well as a human annotator does with the
+others; a judge far below it is the weak link, not label noise.
