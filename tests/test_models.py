@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -54,3 +56,10 @@ def test_labelset_n_items() -> None:
         ids=["a", "b"], annotators=["human"], matrix=np.array([[1.0], [np.nan]]), items=[]
     )
     assert ls.n_items == 2
+
+
+def test_estimate_nan_round_trips_json() -> None:
+    nan = float("nan")
+    e = Estimate(value=nan, ci_low=nan, ci_high=nan, method="m", n=0)
+    back = Estimate.model_validate_json(e.model_dump_json())
+    assert math.isnan(back.value) and math.isnan(back.ci_low) and math.isnan(back.ci_high)
