@@ -17,3 +17,8 @@ All notable changes to this project are documented here. The format follows
 - `load_verdicts` and `align_verdicts` to use judge verdicts you already have (no LLM calls).
 - Line-numbered `InputError` messages for bad input files.
 - Seeded synthetic example dataset in `examples/` and `examples/make_example.py` to regenerate it.
+- Binary agreement statistics: `binary_agreement`, `confusion_matrix`, percent agreement,
+  Cohen's kappa, sensitivity, specificity, false-pass and false-fail rates, with Wilson or
+  Fleiss-Cohen-Everitt intervals and an optional seeded item-level bootstrap.
+- `Estimate` can hold `nan` for undefined statistics and round-trips it through JSON.
+- README now documents installation, the Python API, statistics and input formats.
