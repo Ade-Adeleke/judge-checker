@@ -50,3 +50,21 @@ def percentile_interval(samples: ArrayLike, level: float = 0.95) -> tuple[float,
     tail = (1 - level) / 2 * 100
     low, high = np.percentile(keep, [tail, 100 - tail])
     return float(low), float(high), dropped
+
+
+def bootstrap_cells(counts: ArrayLike, n_boot: int, rng: np.random.Generator) -> NDArray[np.int64]:
+    """Draw ``n_boot`` bootstrap resamples of a ``k x k`` table, shape ``(n_boot, k, k)``.
+
+    Resampling the ``n`` items with replacement is a multinomial draw over the cells with the
+    observed proportions (see :func:`bootstrap_tables`), so this is exact item resampling.
+
+    Examples
+    --------
+    >>> t = bootstrap_cells([[3, 1], [1, 5]], 4, np.random.default_rng(0))
+    >>> t.shape, bool((t.sum(axis=(1, 2)) == 10).all())
+    ((4, 2, 2), True)
+    """
+    table = np.asarray(counts, dtype=np.float64)
+    n = int(table.sum())
+    draws = rng.multinomial(n, table.ravel() / n, size=n_boot)
+    return draws.reshape(n_boot, *table.shape).astype(np.int64)

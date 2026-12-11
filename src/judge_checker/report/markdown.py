@@ -6,9 +6,13 @@ import math
 from typing import TYPE_CHECKING
 
 from judge_checker.models import Estimate
+from judge_checker.stats.agreement import BinaryAgreement
+from judge_checker.stats.categorical import CategoricalAgreement
 
 if TYPE_CHECKING:
     from judge_checker.card import JudgeCard
+
+_MAX_MATRIX_CATEGORIES = 12
 
 
 def _text(value: str) -> str:
@@ -26,6 +30,55 @@ def _interval(est: Estimate) -> str:
     return f"{est.ci_low:.3f} to {est.ci_high:.3f}"
 
 
+def _binary_parts(
+    a: BinaryAgreement,
+) -> tuple[int, int, list[tuple[str, Estimate]], list[str]]:
+    cm = a.confusion
+    rows = [
+        ("Percent agreement (not chance-corrected)", a.percent_agreement),
+        ("Cohen's kappa", a.cohen_kappa),
+        ("Sensitivity", a.sensitivity),
+        ("Specificity", a.specificity),
+        ("False-pass rate", a.false_pass_rate),
+        ("False-fail rate", a.false_fail_rate),
+    ]
+    matrix = [
+        "| | Judge pass | Judge fail |",
+        "|---|---|---|",
+        f"| Human pass | {cm.tp} | {cm.fn} |",
+        f"| Human fail | {cm.fp} | {cm.tn} |",
+    ]
+    return cm.n, cm.n_excluded, rows, matrix
+
+
+def _categorical_parts(
+    a: CategoricalAgreement,
+) -> tuple[int, int, list[tuple[str, Estimate]], list[str]]:
+    rows = [
+        ("Percent agreement (not chance-corrected)", a.percent_agreement),
+        ("Cohen's kappa", a.cohen_kappa),
+    ]
+    if a.weighted_kappa is not None:
+        rows.append(("Weighted kappa (quadratic)", a.weighted_kappa))
+    rows.append((f"Krippendorff's alpha ({a.alpha_level})", a.krippendorff_alpha))
+    k = len(a.levels)
+    if k > _MAX_MATRIX_CATEGORIES:
+        noun = "levels" if a.scale == "ordinal" else "categories"
+        matrix = [f"Confusion matrix omitted: {k} {noun} (see JSON)."]
+    else:
+        names = [_text(name) for name in a.levels]
+        matrix = [
+            "| | " + " | ".join(f"Judge {name}" for name in names) + " |",
+            "|---|" + "---|" * k,
+        ]
+        matrix += [
+            f"| Human {name} | " + " | ".join(str(c) for c in row) + " |"
+            for name, row in zip(names, a.confusion, strict=True)
+        ]
+    n = sum(sum(row) for row in a.confusion)
+    return n, a.n_excluded, rows, matrix
+
+
 def render_markdown(card: JudgeCard) -> str:
     """Render a judge card as a Markdown report (deterministic, ends with one newline).
 
@@ -37,30 +90,35 @@ def render_markdown(card: JudgeCard) -> str:
     '# Judge card: judge'
     """
     a = card.agreement
-    cm = a.confusion
+    if isinstance(a, BinaryAgreement):
+        n_used, n_excluded, rows, matrix = _binary_parts(a)
+    else:
+        n_used, n_excluded, rows, matrix = _categorical_parts(a)
     level = f"{card.ci_level * 100:g}%"
     if card.interval_method == "bootstrap":
         intervals = (
             f"{level} bootstrap percentile, {card.bootstrap_resamples} resamples, seed {card.seed}"
         )
-    else:
+    elif card.interval_method == "mixed":
+        intervals = (
+            f"{level} analytic for percent agreement (Wilson) and kappa "
+            "(Fleiss-Cohen-Everitt); alpha bootstrap percentile, "
+            f"{card.bootstrap_resamples} resamples, seed {card.seed}"
+        )
+    elif card.label_kind == "binary":
         intervals = f"{level} analytic (Wilson; Fleiss-Cohen-Everitt for kappa)"
-    excluded = f" ({cm.n_excluded} excluded: missing human label)" if cm.n_excluded else ""
-    rows: list[tuple[str, Estimate]] = [
-        ("Percent agreement (not chance-corrected)", a.percent_agreement),
-        ("Cohen's kappa", a.cohen_kappa),
-        ("Sensitivity", a.sensitivity),
-        ("Specificity", a.specificity),
-        ("False-pass rate", a.false_pass_rate),
-        ("False-fail rate", a.false_fail_rate),
-    ]
+    else:
+        intervals = (
+            f"{level} analytic (Wilson; Fleiss-Cohen-Everitt for kappa); alpha has no interval"
+        )
+    excluded = f" ({n_excluded} excluded: missing human label)" if n_excluded else ""
 
     lines = [
         f"# Judge card: {_text(card.judge_id)}",
         "",
         f"- Labels: {_text(card.labels_file)} (annotator: {_text(card.annotator)})",
         f"- Verdicts: {_text(card.verdicts_file)}",
-        f"- Items: {cm.n} used of {card.n_items_labelled} labelled{excluded}",
+        f"- Items: {n_used} used of {card.n_items_labelled} labelled{excluded}",
         f"- Intervals: {intervals}",
         "",
         "## Agreement with human labels",
@@ -69,15 +127,7 @@ def render_markdown(card: JudgeCard) -> str:
         "|---|---|---|---|",
     ]
     lines += [f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |" for name, e in rows]
-    lines += [
-        "",
-        "## Confusion matrix",
-        "",
-        "| | Judge pass | Judge fail |",
-        "|---|---|---|",
-        f"| Human pass | {cm.tp} | {cm.fn} |",
-        f"| Human fail | {cm.fp} | {cm.tn} |",
-    ]
+    lines += ["", "## Confusion matrix", ""] + matrix
     if a.warnings:
         lines += ["", "## Warnings", ""] + [f"- {_text(w)}" for w in a.warnings]
     if card.gates:

@@ -29,6 +29,17 @@ All notable changes to this project are documented here. The format follows
   renderings; `docs/judge-card.md`.
 - README now documents the CLI, options, exit codes, a CI snippet and the Python API.
 
+- Ordinal and nominal labels: `load_labels`/`load_verdicts` accept `kind`, `validate(scale=...)`
+  and `--scale ordinal|nominal` (with `--levels MIN-MAX` for ordinal scales).
+- Quadratic weighted kappa, unweighted multi-category Cohen's kappa and Krippendorff's alpha
+  (nominal, ordinal, interval) with a seeded item-level bootstrap interval for alpha; checked
+  against scikit-learn, statsmodels and the `krippendorff` package.
+- `CategoricalAgreement` card payload, Markdown rendering for ordinal and nominal cards, and a
+  seeded ordinal example dataset (`examples/ordinal_*.jsonl`).
+- Scales are limited to 101 levels, and out-of-scale values (including on items with no human label) are errors that name the item.
+- Nominal cards warn when the judge used categories no human used.
+
 ### Changed
 
 - Undefined estimates are written as `null` in JSON (strict JSON) instead of `NaN`.
+- `JudgeCard.interval_method` can now be `mixed`; `bootstrap` defaults per scale.

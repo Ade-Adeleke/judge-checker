@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -45,6 +46,19 @@ def _parse_formats(text: str) -> list[str]:
     return formats
 
 
+_SCALES = ("binary", "ordinal", "nominal")
+_LEVELS = re.compile(r"^\s*(-?\d+)\s*-\s*(-?\d+)\s*$")
+
+
+def _parse_levels(text: str, scale: str) -> tuple[int, int]:
+    if scale != "ordinal":
+        _fail(f"--levels only applies to --scale ordinal, not {scale}")
+    match = _LEVELS.match(text)
+    if match is None or int(match[1]) >= int(match[2]):
+        _fail(f"--levels {text!r} is not a scale; use MIN-MAX with MIN below MAX, such as 1-5")
+    return int(match[1]), int(match[2])
+
+
 @app.command("validate")
 def validate_command(
     labels: Annotated[Path, typer.Option("--labels", help="Human labels (.jsonl or .csv).")],
@@ -56,15 +70,28 @@ def validate_command(
     seed: Annotated[int, typer.Option("--seed", help="Seed for the bootstrap.")] = 0,
     ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
     bootstrap: Annotated[
-        int, typer.Option("--bootstrap", help="Bootstrap resamples (0 = analytic).")
-    ] = 0,
+        int | None,
+        typer.Option(
+            "--bootstrap",
+            help="Bootstrap resamples (default: 0 for binary, 1000 for alpha on other scales).",
+        ),
+    ] = None,
+    scale: Annotated[
+        str, typer.Option("--scale", help="Label scale: binary, ordinal or nominal.")
+    ] = "binary",
+    levels: Annotated[
+        str | None, typer.Option("--levels", help="Ordinal scale as MIN-MAX, such as 1-5.")
+    ] = None,
     annotator: Annotated[
         str | None, typer.Option("--annotator", help="Annotator to compare with.")
     ] = None,
     judge_id: Annotated[str | None, typer.Option("--judge-id", help="Name for the judge.")] = None,
     fail_under_kappa: Annotated[
         float | None,
-        typer.Option("--fail-under-kappa", help="Exit 1 if Cohen's kappa is below this."),
+        typer.Option(
+            "--fail-under-kappa",
+            help="Exit 1 if kappa (quadratic weighted for ordinal) is below this.",
+        ),
     ] = None,
 ) -> None:
     """Compare a judge's existing verdicts with human labels and write a judge card.
@@ -72,12 +99,17 @@ def validate_command(
     Exit codes: 0 ok, 1 a gate failed, 2 usage or input error.
     """
     formats = _parse_formats(fmt)
+    if scale not in _SCALES:
+        _fail(f"unknown --scale {scale!r}; use binary, ordinal or nominal")
+    declared_levels = None if levels is None else _parse_levels(levels, scale)
     if out is None and len(formats) > 1:
         _fail("several formats need --out DIR; or choose one with --format json|md")
     try:
         card = validate(
             labels,
             verdicts,
+            scale=scale,  # type: ignore[arg-type]
+            levels=declared_levels,
             annotator=annotator,
             judge_id=judge_id,
             ci=ci,

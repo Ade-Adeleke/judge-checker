@@ -15,8 +15,11 @@ from judge_checker.stats.agreement import (
     binary_agreement,
     confusion_matrix,
 )
+from judge_checker.stats.categorical import CategoricalAgreement, categorical_agreement
 
 __all__ = [
+    "CategoricalAgreement",
+    "categorical_agreement",
     "GateResult",
     "JudgeCard",
     "validate",
