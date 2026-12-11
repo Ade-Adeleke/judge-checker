@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from judge_checker.stats.agreement import BinaryAgreement
 from judge_checker.stats.categorical import CategoricalAgreement
+from judge_checker.stats.humans import HumanAgreement
 
 
 class GateResult(BaseModel):
@@ -35,7 +42,9 @@ class JudgeCard(BaseModel):
     give the same card. ``schema_version`` changes whenever a field is removed or its meaning
     changes. Undefined numbers are ``null`` in JSON (strict JSON has no ``NaN``).
     ``interval_method`` is ``mixed`` when kappa intervals are analytic and alpha's is a
-    bootstrap (ordinal and nominal scales).
+    bootstrap (ordinal and nominal scales, and binary when ``human_agreement`` is present).
+    ``human_agreement`` is present only when the labels file has several annotators, and is
+    left out of the JSON otherwise.
 
     Examples
     --------
@@ -58,7 +67,15 @@ class JudgeCard(BaseModel):
     bootstrap_resamples: int = Field(ge=0)
     seed: int
     agreement: BinaryAgreement | CategoricalAgreement
+    human_agreement: HumanAgreement | None = None
     gates: list[GateResult] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_human_agreement(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.human_agreement is None:
+            data.pop("human_agreement", None)
+        return data
 
     @property
     def gates_passed(self) -> bool:

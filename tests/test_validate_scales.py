@@ -158,10 +158,9 @@ def test_ordinal_error_messages_have_file_and_line(tmp_path: Path) -> None:
         validate(labels, verdicts, scale="ordinal")
 
 
-def test_multi_annotator_ordinal_requires_annotator(tmp_path: Path) -> None:
+def test_multi_annotator_ordinal_defaults_to_consensus(tmp_path: Path) -> None:
     _, verdicts = write_scores(tmp_path, [1, 2, 3], [1, 2, 3])
     multi = tmp_path / "multi.csv"
     multi.write_text("id,human_label_a,human_label_b\ni0,1,2\ni1,2,2\ni2,3,3\n")
-    with pytest.raises(InputError, match="annotator"):
-        validate(multi, verdicts, scale="ordinal")
+    assert validate(multi, verdicts, scale="ordinal").annotator.startswith("consensus")
     assert validate(multi, verdicts, scale="ordinal", annotator="b").annotator == "b"

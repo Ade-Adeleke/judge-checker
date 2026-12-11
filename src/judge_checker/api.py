@@ -7,12 +7,19 @@ import os
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
+
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
 from judge_checker.io import align_verdicts, category_names, load_labels, load_verdicts
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
-from judge_checker.stats.categorical import CategoricalAgreement, categorical_agreement
+from judge_checker.stats.categorical import (
+    CategoricalAgreement,
+    categorical_agreement,
+    infer_levels,
+)
+from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
 
@@ -24,6 +31,8 @@ def validate(
     scale: Literal["binary", "ordinal", "nominal"] = "binary",
     levels: tuple[int, int] | None = None,
     annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
     judge_id: str | None = None,
     ci: float = 0.95,
     bootstrap: int | None = None,
@@ -46,8 +55,14 @@ def validate(
         Ordinal only: the scale as ``(min, max)``. Default: the whole numbers from the smallest
         to the largest score seen in the labels and verdicts.
     annotator
-        Which annotator's labels to compare with. Required when the labels file has several
-        annotators (combining them by majority vote comes in a later release).
+        Compare with this one annotator. Default: with one annotator in the file, theirs; with
+        several, the consensus of all of them (see ``combine``). The card also reports how
+        well the annotators agree with each other when there are several.
+    combine, min_labels
+        How several annotators become one label per item. ``"majority"`` (default) takes the
+        single most-voted label and ``"unanimous"`` needs everyone who labelled the item to
+        agree; ties and disagreements are excluded and counted in the card's warnings. Items
+        with fewer than ``min_labels`` labels (default 1) are excluded too.
     judge_id
         Which judge to validate when the verdicts file has a ``judge_id`` column with several
         judges; if there is no such column it just names the judge (default ``"judge"``).
@@ -72,6 +87,7 @@ def validate(
     >>> round(card.agreement.cohen_kappa.value, 2)
     0.68
     """
+    combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)  # validate early
     if fail_under_kappa is not None and not (-1.0 <= fail_under_kappa <= 1.0):
         raise InputError(
             f"fail_under_kappa={fail_under_kappa!r} is not a kappa value; use a number from -1 to 1"
@@ -105,14 +121,12 @@ def validate(
             f"judge {judge_id!r} not found in {Path(verdicts).name}; available: {', '.join(judges)}"
         )
 
-    if annotator is None:
-        if len(label_set.annotators) > 1:
-            raise InputError(
-                f"{Path(labels).name} has {len(label_set.annotators)} annotators "
-                f"({', '.join(label_set.annotators)}); choose one with annotator= "
-                "(command line: --annotator)"
-            )
+    many = len(label_set.annotators) > 1
+    consensus = None
+    if annotator is None and not many:
         column = 0
+    elif annotator is None:
+        column = -1
     elif annotator in label_set.annotators:
         column = label_set.annotators.index(annotator)
     else:
@@ -122,7 +136,44 @@ def validate(
         )
 
     judge = align_verdicts(label_set, verdict_list)
-    human = label_set.matrix[:, column]
+    ids = label_set.ids
+    if column >= 0:
+        human = label_set.matrix[:, column]
+        annotator_text = label_set.annotators[column]
+        tie_warnings: list[str] = []
+    else:
+        consensus = combine_labels(label_set.matrix, rule=combine, min_labels=min_labels)
+        human = consensus.labels
+        if np.isnan(human).all():
+            raise InputError(
+                f"no item has a consensus label ({consensus.n_no_consensus} tied or "
+                f"disagreeing, {consensus.n_below_min} with fewer than {min_labels} labels, "
+                f"{consensus.n_unlabelled} unlabelled); try combine='majority' with more "
+                "overlapping labels, or a smaller min_labels"
+            )
+        dropped = (consensus.n_votes > 0) & np.isnan(human)
+        keep = ~dropped
+        human, judge = human[keep], judge[keep]
+        ids = [i for i, k in zip(label_set.ids, keep, strict=True) if k]
+        annotator_text = (
+            f"consensus ({combine} of {len(label_set.annotators)} annotators: "
+            f"{', '.join(label_set.annotators)})"
+        )
+        tie_warnings = []
+        if consensus.n_no_consensus:
+            n = consensus.n_no_consensus
+            tie_warnings.append(
+                f"{n} item where the annotators tied or disagreed was excluded."
+                if n == 1
+                else f"{n} items where the annotators tied or disagreed were excluded."
+            )
+        if consensus.n_below_min:
+            n = consensus.n_below_min
+            tie_warnings.append(
+                f"{n} item with fewer than {min_labels} labels was excluded."
+                if n == 1
+                else f"{n} items with fewer than {min_labels} labels were excluded."
+            )
     agreement: BinaryAgreement | CategoricalAgreement
     if scale == "binary":
         agreement = binary_agreement(human, judge, ci=ci, bootstrap=bootstrap, seed=seed)
@@ -146,7 +197,7 @@ def validate(
             scale=scale,
             levels=scale_levels,
             names=names,
-            ids=label_set.ids,
+            ids=ids,
             ci=ci,
             bootstrap=bootstrap,
             seed=seed,
@@ -165,6 +216,26 @@ def validate(
             gated, gate_name = agreement.weighted_kappa, "weighted_kappa"
         else:
             gated, gate_name = agreement.cohen_kappa, "cohen_kappa"
+    agreement.warnings.extend(tie_warnings)
+    humans = None
+    if many:
+        if scale == "binary":
+            human_levels: list[float] = [0.0, 1.0]
+        elif scale == "ordinal":
+            human_levels = infer_levels(label_set.matrix.ravel(), judge, "ordinal").tolist()
+        else:
+            human_levels = [float(c) for c in range(len(names or []))]
+        humans = human_agreement(
+            label_set.matrix,
+            label_set.annotators,
+            kind=scale,
+            levels=human_levels,
+            rule=combine,
+            min_labels=min_labels,
+            ci=ci,
+            bootstrap=bootstrap or 1000,
+            seed=seed,
+        )
     gates: list[GateResult] = []
     if fail_under_kappa is not None:
         kappa = gated.value
@@ -176,21 +247,25 @@ def validate(
                 passed=not math.isnan(kappa) and kappa >= fail_under_kappa - _GATE_TOLERANCE,
             )
         )
+    interval_method: Literal["analytic", "bootstrap", "mixed"]
+    if not bootstrap:
+        interval_method = "mixed" if humans is not None else "analytic"
+    else:
+        interval_method = "bootstrap" if scale == "binary" else "mixed"
     return JudgeCard(
         judge_checker_version=__version__,
         label_kind=scale,
         judge_id=judge_id,
         labels_file=Path(labels).name,
         verdicts_file=Path(verdicts).name,
-        annotator=label_set.annotators[column],
+        annotator=annotator_text,
         n_items_labelled=label_set.n_items,
         ci_level=ci,
-        interval_method=(
-            "analytic" if not bootstrap else "bootstrap" if scale == "binary" else "mixed"
-        ),
+        interval_method=interval_method,
         bootstrap_resamples=bootstrap,
         seed=seed,
         agreement=agreement,
+        human_agreement=humans,
         gates=gates,
     )
 

@@ -95,11 +95,11 @@ def render_markdown(card: JudgeCard) -> str:
     else:
         n_used, n_excluded, rows, matrix = _categorical_parts(a)
     level = f"{card.ci_level * 100:g}%"
-    if card.interval_method == "bootstrap":
+    if card.bootstrap_resamples and card.label_kind == "binary":
         intervals = (
             f"{level} bootstrap percentile, {card.bootstrap_resamples} resamples, seed {card.seed}"
         )
-    elif card.interval_method == "mixed":
+    elif card.bootstrap_resamples:
         intervals = (
             f"{level} analytic for percent agreement (Wilson) and kappa "
             "(Fleiss-Cohen-Everitt); alpha bootstrap percentile, "
@@ -110,6 +110,11 @@ def render_markdown(card: JudgeCard) -> str:
     else:
         intervals = (
             f"{level} analytic (Wilson; Fleiss-Cohen-Everitt for kappa); alpha has no interval"
+        )
+    if card.human_agreement is not None:
+        intervals += (
+            f"; human agreement bootstrap percentile, {card.human_agreement.n_resamples} "
+            f"resamples, seed {card.seed}"
         )
     excluded = f" ({n_excluded} excluded: missing human label)" if n_excluded else ""
 
@@ -128,6 +133,49 @@ def render_markdown(card: JudgeCard) -> str:
     ]
     lines += [f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |" for name, e in rows]
     lines += ["", "## Confusion matrix", ""] + matrix
+    h = card.human_agreement
+    human_rows: list[tuple[str, Estimate]] = []
+    if h is not None:
+        kappa_text = (
+            "quadratic weighted kappa" if h.ceiling_kappa == "weighted_kappa" else "Cohen's kappa"
+        )
+        human_rows = [
+            ("Fleiss' kappa", h.fleiss_kappa),
+            (f"Krippendorff's alpha ({h.alpha_level})", h.krippendorff_alpha),
+            (f"Human ceiling (mean leave-one-annotator-out {kappa_text})", h.ceiling),
+        ]
+        lines += [
+            "",
+            "## Human agreement",
+            "",
+            f"| Statistic | Estimate | {level} CI | n |",
+            "|---|---|---|---|",
+        ]
+        lines += [
+            f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |" for name, e in human_rows
+        ]
+        lines += [
+            "",
+            f"| Annotator | Kappa against the others | {level} CI | n |",
+            "|---|---|---|---|",
+        ]
+        lines += [
+            f"| {_text(x.annotator)} | {_number(x.kappa.value)} | {_interval(x.kappa)} "
+            f"| {x.kappa.n} |"
+            for x in h.per_annotator
+        ]
+        judge_kappa = (
+            a.weighted_kappa
+            if isinstance(a, CategoricalAgreement) and a.weighted_kappa is not None
+            else a.cohen_kappa
+        )
+        lines += [
+            "",
+            f"Judge kappa: {_number(judge_kappa.value)}; "
+            f"human ceiling: {_number(h.ceiling.value)}.",
+        ]
+        if h.warnings:
+            lines += [""] + [f"- {_text(w)}" for w in h.warnings]
     if a.warnings:
         lines += ["", "## Warnings", ""] + [f"- {_text(w)}" for w in a.warnings]
     if card.gates:
@@ -136,5 +184,7 @@ def render_markdown(card: JudgeCard) -> str:
             f"- {'PASS' if g.passed else 'FAIL'} {_text(g.name)} (observed {_number(g.value)})"
             for g in card.gates
         ]
-    lines += ["", "## Methods", ""] + [f"- {name}: {_text(e.method)}" for name, e in rows]
+    lines += ["", "## Methods", ""] + [
+        f"- {name}: {_text(e.method)}" for name, e in rows + human_rows
+    ]
     return "\n".join(lines) + "\n"
