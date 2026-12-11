@@ -6,6 +6,7 @@ import pytest
 from sklearn.metrics import cohen_kappa_score
 from statsmodels.stats.inter_rater import cohens_kappa
 
+from judge_checker import InputError
 from judge_checker.stats.agreement import (
     agreement_statistics,
     binary_agreement,
@@ -134,3 +135,39 @@ def test_scale_200k_items_is_fast() -> None:
     start = time.perf_counter()
     binary_agreement(human, judge)
     assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize("bootstrap", [0, 200])
+@pytest.mark.parametrize(
+    ("human", "judge"),
+    [
+        ([1.0] * 20, [1.0] * 10 + [0.0] * 10),  # humans all one class
+        ([1.0] * 10 + [0.0] * 10, [1.0] * 20),  # always-pass judge
+    ],
+)
+def test_single_class_rater_gives_zero_kappa_with_undefined_interval(
+    human: list[float], judge: list[float], bootstrap: int
+) -> None:
+    k = binary_agreement(human, judge, bootstrap=bootstrap).cohen_kappa
+    assert k.value == 0.0
+    assert math.isnan(k.ci_low) and math.isnan(k.ci_high)
+    res = binary_agreement(human, judge, bootstrap=bootstrap)
+    assert any("kappa" in w and "single class" in w for w in res.warnings)
+
+
+@pytest.mark.parametrize("ci", [0, 1, 1.5, -0.1, float("nan")])
+def test_bad_ci_is_an_input_error(ci: float) -> None:
+    with pytest.raises(InputError, match="ci"):
+        binary_agreement(*arrays(40, 10, 20, 30), ci=ci)
+
+
+@pytest.mark.parametrize("bootstrap", [100.5, True, 10**9])
+def test_bad_bootstrap_is_an_input_error(bootstrap: object) -> None:
+    with pytest.raises(InputError, match="bootstrap"):
+        binary_agreement(*arrays(40, 10, 20, 30), bootstrap=bootstrap)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("seed", [-1, None, True, 1.5])
+def test_bad_seed_is_an_input_error(seed: object) -> None:
+    with pytest.raises(InputError, match="seed"):
+        binary_agreement(*arrays(40, 10, 20, 30), bootstrap=100, seed=seed)  # type: ignore[arg-type]

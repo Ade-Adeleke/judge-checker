@@ -204,6 +204,29 @@ def _estimate(value: float, low: float, high: float, method: str, n: int, level:
     return Estimate(value=value, ci_low=low, ci_high=high, method=method, n=n, ci_level=level)
 
 
+_MAX_BOOTSTRAP = 1_000_000
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
+
+
+def _check_options(ci: object, bootstrap: object, seed: object) -> None:
+    if not isinstance(ci, (int, float)) or isinstance(ci, bool) or not 0 < ci < 1:
+        raise InputError(
+            f"ci={ci!r} is not a confidence level; use a number between 0 and 1 such as 0.95"
+        )
+    if not _is_int(bootstrap) or not (
+        bootstrap == 0 or 100 <= bootstrap <= _MAX_BOOTSTRAP  # type: ignore[operator]
+    ):
+        raise InputError(
+            f"bootstrap={bootstrap!r} is not valid; use 0 for analytic intervals or a whole "
+            f"number of resamples from 100 to {_MAX_BOOTSTRAP:,} (1000 or more is typical)"
+        )
+    if not _is_int(seed) or seed < 0:  # type: ignore[operator]
+        raise InputError(f"seed={seed!r} is not valid; use a whole number of 0 or more")
+
+
 def binary_agreement(
     human: ArrayLike, judge: ArrayLike, *, ci: float = 0.95, bootstrap: int = 0, seed: int = 0
 ) -> BinaryAgreement:
@@ -245,11 +268,7 @@ def binary_agreement(
     >>> boot.cohen_kappa.value == res.cohen_kappa.value
     True
     """
-    if bootstrap != 0 and bootstrap < 100:
-        raise InputError(
-            f"bootstrap={bootstrap} is too small; use 0 for analytic intervals or at least 100 "
-            "resamples (1000 or more is typical)"
-        )
+    _check_options(ci, bootstrap, seed)
     cm = confusion_matrix(human, judge)
     stats = {k: float(v) for k, v in agreement_statistics(cm.tp, cm.fn, cm.fp, cm.tn).items()}
     sizes = {
@@ -307,6 +326,13 @@ def binary_agreement(
             intervals["cohen_kappa"] = (max(-1.0, kappa - z * se), min(1.0, kappa + z * se))
         methods["cohen_kappa"] = "Cohen's kappa; Fleiss-Cohen-Everitt (1969) standard error"
 
+    single_class = cm.n_human_pass in (0, cm.n) or cm.n_judge_pass in (0, cm.n)
+    if single_class and not math.isnan(stats["cohen_kappa"]):
+        intervals["cohen_kappa"] = (math.nan, math.nan)
+        warnings.append(
+            "Cohen's kappa is 0 by construction because humans or the judge used a single "
+            "class, so its interval is undefined."
+        )
     if cm.n_excluded:
         warnings.append(f"{cm.n_excluded} items with a missing human label were excluded.")
     if cm.n_human_pass == 0:
