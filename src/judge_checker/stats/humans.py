@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from pydantic import BaseModel, Field
+from scipy import sparse
 
 from judge_checker.errors import InputError
+from judge_checker.models import Estimate
+from judge_checker.stats.agreement import _check_options
+from judge_checker.stats.bootstrap import percentile_interval
+from judge_checker.stats.categorical import (
+    kappa_statistic,
+    krippendorff_alpha_from_coincidence,
+    quadratic_weights,
+)
 
 
 class Consensus(NamedTuple):
@@ -162,3 +173,276 @@ def coincidence_from_counts(counts: ArrayLike) -> NDArray[np.float64]:
     o = weighted.T @ c
     o[np.diag_indices_from(o)] -= weighted.sum(axis=0)
     return np.asarray(o, dtype=np.float64)
+
+
+class AnnotatorKappa(BaseModel):
+    """One annotator's kappa against the consensus of the other annotators."""
+
+    annotator: str
+    kappa: Estimate
+
+
+class HumanAgreement(BaseModel):
+    """How well the human annotators agree with each other.
+
+    ``fleiss_kappa`` uses the items labelled by every annotator; ``krippendorff_alpha`` uses
+    every item with two or more labels. The ``ceiling`` is the mean over annotators of their
+    kappa against the consensus of the others (``ceiling_kappa`` names the kappa: Cohen's, or
+    quadratic weighted for ordinal scales), the figure a judge's kappa can be compared with.
+    All intervals are seeded item-level percentile bootstraps over ``n_resamples`` resamples.
+    """
+
+    annotators: list[str]
+    rule: Literal["majority", "unanimous"]
+    min_labels: int = Field(ge=1)
+    fleiss_kappa: Estimate
+    krippendorff_alpha: Estimate
+    alpha_level: Literal["nominal", "ordinal"]
+    ceiling: Estimate
+    ceiling_kappa: Literal["cohen_kappa", "weighted_kappa"]
+    per_annotator: list[AnnotatorKappa]
+    n_resamples: int = Field(ge=100)
+    warnings: list[str] = Field(default_factory=list)
+
+
+_BATCH_CELLS = 2_000_000  # weight-matrix cells per bootstrap batch, to bound memory
+
+
+def human_agreement(
+    matrix: ArrayLike,
+    annotators: Sequence[str],
+    *,
+    kind: Literal["binary", "ordinal", "nominal"],
+    levels: Sequence[float],
+    rule: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    ci: float = 0.95,
+    bootstrap: int = 1000,
+    seed: int = 0,
+) -> HumanAgreement:
+    """Fleiss' kappa, Krippendorff's alpha and the human ceiling for 2+ annotators.
+
+    ``matrix`` is items x annotators (``nan`` missing) holding values on ``levels`` (ascending).
+    Items with the same pattern of labels are grouped, so a seeded item bootstrap is one
+    multinomial draw over patterns (exactly item resampling) and each resample is a sparse
+    product, which keeps 100k items fast. The interval method is the percentile bootstrap;
+    ``bootstrap`` must be 100 or more because no analytic interval is used.
+
+    References
+    ----------
+    Fleiss (1971), Psychological Bulletin 76; Krippendorff (2011), "Computing Krippendorff's
+    Alpha-Reliability"; leave-one-annotator-out ceiling as in the brief, section 4.1.
+
+    Examples
+    --------
+    >>> m = [[1, 1, 1], [0, 0, 0], [1, 1, 0], [0, 0, 1]] * 5
+    >>> r = human_agreement(m, ["a", "b", "c"], kind="binary", levels=[0, 1], bootstrap=100)
+    >>> round(r.fleiss_kappa.value, 2)
+    0.33
+    """
+    _check_options(ci, bootstrap, seed)
+    if bootstrap == 0:
+        raise InputError(
+            "bootstrap=0 is not supported for human agreement, which has no analytic "
+            "interval; use 100 or more resamples (validate uses 1000 by default)"
+        )
+    values = np.asarray(matrix, dtype=np.float64)
+    if values.ndim != 2 or values.shape[1] < 2:
+        raise InputError("human agreement needs labels from at least 2 annotators")
+    if len(annotators) != values.shape[1]:
+        raise InputError(
+            f"{len(annotators)} annotator names for {values.shape[1]} label columns; "
+            "names and columns must line up"
+        )
+    combine_labels(values[:0], rule=rule, min_labels=min_labels)  # validate options early
+    lv = np.asarray(levels, dtype=np.float64)
+    k = int(lv.size)
+    m = values.shape[1]
+    idx = level_index(values, lv)
+    unique_rows, unique_counts = np.unique(idx, axis=0, return_counts=True)
+    pat = np.asarray(unique_rows, dtype=np.int64)
+    cnt = np.asarray(unique_counts, dtype=np.float64)
+    n_items = float(cnt.sum())
+    n_pat = pat.shape[0]
+    pat_values = np.where(pat >= 0, lv[np.clip(pat, 0, None)], np.nan)
+    votes = (pat >= 0).sum(axis=1)
+
+    ordinal = kind == "ordinal"
+    alpha_level: Literal["nominal", "ordinal"] = "ordinal" if ordinal else "nominal"
+    weights = quadratic_weights(lv) if ordinal else None
+    kappa_name: Literal["cohen_kappa", "weighted_kappa"] = (
+        "weighted_kappa" if ordinal else "cohen_kappa"
+    )
+    kappa_text = "quadratic weighted kappa" if ordinal else "Cohen's kappa"
+
+    # Fleiss: complete patterns
+    rc = rating_counts(pat, k).astype(np.float64)
+    complete = (votes == m).astype(np.float64)
+    p_i = ((rc**2).sum(axis=1) - m) / (m * (m - 1))
+
+    # Alpha: sparse coincidence contributions per pattern
+    rows, cols, data = [], [], []
+    for a in range(m):
+        for b in range(m):
+            if a == b:
+                continue
+            ok = np.flatnonzero((pat[:, a] >= 0) & (pat[:, b] >= 0))
+            rows.append(ok)
+            cols.append(pat[ok, a] * k + pat[ok, b])
+            data.append(1.0 / (votes[ok] - 1))
+    coincidence = sparse.csr_matrix(
+        (np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))),
+        shape=(n_pat, k * k),
+    )
+
+    # Ceiling: each annotator against the consensus of the others
+    cell_ind: list[sparse.csr_matrix] = []
+    for a in range(m):
+        cons = combine_labels(
+            np.delete(pat_values, a, axis=1), rule=rule, min_labels=min_labels
+        ).labels
+        cons_idx = level_index(cons[:, None], lv)[:, 0]
+        ok = np.flatnonzero((pat[:, a] >= 0) & (cons_idx >= 0))
+        cell_ind.append(
+            sparse.csr_matrix(
+                (np.ones(ok.size), (ok, pat[ok, a] * k + cons_idx[ok])), shape=(n_pat, k * k)
+            )
+        )
+    used_any = np.zeros(n_pat, dtype=bool)
+    for s_a in cell_ind:
+        used_any |= np.asarray(s_a.sum(axis=1)).ravel() > 0
+
+    def statistics(
+        w: NDArray[np.float64],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            comp = w * complete
+            n_c = comp.sum(axis=1)
+            p_bar = comp @ p_i / n_c
+            p_j = comp @ rc / (n_c[:, None] * m)
+            p_e = (p_j**2).sum(axis=1)
+            fleiss = np.where((n_c > 0) & (p_e < 1), (p_bar - p_e) / (1 - p_e), np.nan)
+        o = np.asarray((coincidence.T @ w.T).T).reshape(-1, k, k)
+        alpha = np.asarray(krippendorff_alpha_from_coincidence(o, lv, alpha_level))
+        kappas = np.stack(
+            [
+                kappa_statistic(np.asarray((s_a.T @ w.T).T).reshape(-1, k, k), weights)
+                for s_a in cell_ind
+            ]
+        )
+        return np.asarray(fleiss), alpha, kappas
+
+    def mean_defined(kappas: NDArray[np.float64]) -> NDArray[np.float64]:
+        defined = ~np.isnan(kappas)
+        total = np.where(defined, kappas, 0.0).sum(axis=0)
+        count = defined.sum(axis=0)
+        return np.asarray(np.where(count > 0, total / np.maximum(count, 1), np.nan))
+
+    point_f, point_a, point_k = (x[..., 0] for x in statistics(cnt[None, :]))
+    point_ceiling = float(mean_defined(point_k[:, None])[0])
+
+    rng = np.random.default_rng(seed)
+    probs = cnt / n_items
+    batch = max(1, _BATCH_CELLS // max(n_pat, k * k))
+    parts = []
+    for done in range(0, bootstrap, batch):
+        size = min(batch, bootstrap - done)
+        parts.append(statistics(rng.multinomial(int(n_items), probs, size=size).astype(float)))
+    rep_f = np.concatenate([p[0] for p in parts])
+    rep_a = np.concatenate([p[1] for p in parts])
+    rep_k = np.concatenate([p[2] for p in parts], axis=1)
+    rep_c = mean_defined(rep_k)
+
+    warnings: list[str] = []
+    suffix = f"bootstrap percentile interval over {bootstrap} item resamples"
+
+    def estimate(value: float, reps: NDArray[np.float64], n: int, method: str, label: str,
+                 undefined_interval: bool = False) -> Estimate:  # fmt: skip
+        if math.isnan(value) or undefined_interval:
+            low = high = math.nan
+        else:
+            low, high, dropped = percentile_interval(reps, ci)
+            if dropped:
+                warnings.append(
+                    f"{dropped} of {bootstrap} bootstrap resamples left {label} undefined and "
+                    "were dropped from its interval."
+                )
+        return Estimate(
+            value=value, ci_low=low, ci_high=high, method=f"{method}; {suffix}", n=n, ci_level=ci
+        )
+
+    n_complete = int(cnt[complete > 0].sum())
+    n_labelled = int(cnt[votes > 0].sum())
+    n_pairable = int(cnt[votes >= 2].sum())
+    fleiss_est = estimate(
+        float(point_f), rep_f, n_complete, "Fleiss' kappa (Fleiss 1971)", "Fleiss' kappa"
+    )
+    if math.isnan(float(point_f)):
+        why = (
+            f"no item was labelled by all {m} annotators"
+            if n_complete == 0
+            else "everyone used a single category"
+        )
+        warnings.append(f"Fleiss' kappa is undefined: {why}.")
+    elif n_complete < n_labelled:
+        warnings.append(
+            f"Fleiss' kappa uses only the {n_complete} items labelled by every annotator "
+            f"(of {n_labelled} items with any label)."
+        )
+    alpha_est = estimate(
+        float(point_a), rep_a, n_pairable, f"Krippendorff's alpha ({alpha_level})", "alpha"
+    )
+    if math.isnan(float(point_a)):
+        warnings.append(
+            "Krippendorff's alpha is undefined (a single category, or fewer than 2 items with "
+            "2 or more labels)."
+        )
+
+    per_annotator: list[AnnotatorKappa] = []
+    for a, name in enumerate(annotators):
+        table = np.asarray(cell_ind[a].T @ cnt).reshape(k, k)
+        n_a = int(table.sum())
+        value = float(point_k[a])
+        single = bool((table.sum(axis=1) > 0).sum() == 1 or (table.sum(axis=0) > 0).sum() == 1)
+        est = estimate(
+            value,
+            rep_k[a],
+            n_a,
+            f"{kappa_text} against the {rule} of the other annotators",
+            f"{name}'s kappa",
+            undefined_interval=single,
+        )
+        if math.isnan(value):
+            warnings.append(
+                f"{name}: kappa is undefined (no item to compare with the other annotators, "
+                "or one category throughout)."
+            )
+        elif single:
+            warnings.append(
+                f"{name}: kappa is 0 by construction because they or the others used a single "
+                "category, so its interval is undefined."
+            )
+        per_annotator.append(AnnotatorKappa(annotator=str(name), kappa=est))
+    n_defined = int((~np.isnan(point_k)).sum())
+    if 0 < n_defined < m:
+        warnings.append(f"The human ceiling averages {n_defined} of {m} annotators.")
+    ceiling = estimate(
+        point_ceiling,
+        rep_c,
+        int(cnt[used_any].sum()),
+        f"Human ceiling: mean leave-one-annotator-out {kappa_text}",
+        "the ceiling",
+    )
+    return HumanAgreement(
+        annotators=[str(x) for x in annotators],
+        rule=rule,
+        min_labels=min_labels,
+        fleiss_kappa=fleiss_est,
+        krippendorff_alpha=alpha_est,
+        alpha_level=alpha_level,
+        ceiling=ceiling,
+        ceiling_kappa=kappa_name,
+        per_annotator=per_annotator,
+        n_resamples=bootstrap,
+        warnings=warnings,
+    )

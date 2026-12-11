@@ -301,9 +301,19 @@ def _level_text(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
-def _infer_levels(
+def infer_levels(
     human: NDArray[np.float64], judge: NDArray[np.float64], scale: str
 ) -> NDArray[np.float64]:
+    """Levels implied by the values seen: every whole number between min and max (ordinal).
+
+    For a nominal scale it is the distinct values seen. Raises ``InputError`` for a
+    non-whole ordinal value, no values at all, or more than ``MAX_LEVELS`` levels.
+
+    Examples
+    --------
+    >>> infer_levels(np.array([1.0, 4.0, np.nan]), np.array([2.0, 2.0, 2.0]), "ordinal").tolist()
+    [1.0, 2.0, 3.0, 4.0]
+    """
     seen = np.concatenate([human, judge])
     seen = seen[~np.isnan(seen)]
     if seen.size == 0:
@@ -381,7 +391,7 @@ def categorical_agreement(
     _check_options(ci, bootstrap, seed)
     h = _vector(human, "human")
     j = _vector(judge, "judge")
-    lv = _infer_levels(h, j, scale) if levels is None else np.asarray(levels, dtype=np.float64)
+    lv = infer_levels(h, j, scale) if levels is None else np.asarray(levels, dtype=np.float64)
     level_names = list(names) if names is not None else [_level_text(x) for x in lv]
     if len(level_names) != lv.size:
         raise InputError(f"names has {len(level_names)} entries but there are {lv.size} levels")
