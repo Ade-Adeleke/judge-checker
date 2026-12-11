@@ -116,7 +116,13 @@ def render_markdown(card: JudgeCard) -> str:
             f"; human agreement bootstrap percentile, {card.human_agreement.n_resamples} "
             f"resamples, seed {card.seed}"
         )
-    excluded = f" ({n_excluded} excluded: missing human label)" if n_excluded else ""
+    reasons = []
+    if n_excluded:
+        reasons.append(f"{n_excluded} excluded: missing human label")
+    no_consensus = card.n_items_labelled - n_used - n_excluded
+    if no_consensus > 0:
+        reasons.append(f"{no_consensus} excluded: no consensus label")
+    excluded = f" ({'; '.join(reasons)})" if reasons else ""
 
     lines = [
         f"# Judge card: {_text(card.judge_id)}",

@@ -37,3 +37,11 @@ def test_single_annotator_markdown_has_no_human_section(tmp_path: Path) -> None:
         tmp_path, [(r[0], r[1], r[4]) for r in ROWS], header="id,human_label\n"
     )
     assert "Human agreement" not in validate(labels, verdicts).to_markdown()
+
+
+def test_items_line_accounts_for_every_excluded_item(tmp_path: Path) -> None:
+    md = card_md(tmp_path)
+    assert (
+        "- Items: 6 used of 8 labelled "
+        "(1 excluded: missing human label; 1 excluded: no consensus label)"
+    ) in md
