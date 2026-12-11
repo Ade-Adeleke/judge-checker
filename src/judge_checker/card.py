@@ -1,0 +1,67 @@
+"""The judge card: the versioned result of validating a judge."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from judge_checker.stats.agreement import BinaryAgreement
+
+
+class GateResult(BaseModel):
+    """The outcome of one CI gate, such as ``cohen_kappa >= 0.6``.
+
+    ``value`` is ``nan`` (``null`` in JSON) when the gated statistic is undefined, in which
+    case the gate fails.
+    """
+
+    name: str
+    threshold: float
+    value: float
+    passed: bool
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _null_is_nan(cls, v: object) -> object:
+        return float("nan") if v is None else v
+
+
+class JudgeCard(BaseModel):
+    """Everything known about how far a judge can be trusted, as one JSON-able object.
+
+    The card holds no timestamps and no absolute paths, so the same inputs and seed always
+    give the same card. ``schema_version`` changes whenever a field is removed or its meaning
+    changes. Undefined numbers are ``null`` in JSON (strict JSON has no ``NaN``).
+
+    Examples
+    --------
+    >>> from judge_checker import validate
+    >>> card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+    >>> card.schema_version
+    '1'
+    """
+
+    schema_version: str = "1"
+    judge_checker_version: str
+    judge_id: str
+    label_kind: Literal["binary"] = "binary"
+    labels_file: str
+    verdicts_file: str
+    annotator: str
+    n_items_labelled: int = Field(ge=0)
+    ci_level: float
+    interval_method: Literal["analytic", "bootstrap"]
+    bootstrap_resamples: int = Field(ge=0)
+    seed: int
+    agreement: BinaryAgreement
+    gates: list[GateResult] = Field(default_factory=list)
+
+    @property
+    def gates_passed(self) -> bool:
+        """True when there are no gates or every gate passed."""
+        return all(g.passed for g in self.gates)
+
+    def to_json(self, indent: int | None = 2) -> str:
+        """Render the card as strict JSON (undefined numbers become ``null``)."""
+        return self.model_dump_json(indent=indent) + "\n"
