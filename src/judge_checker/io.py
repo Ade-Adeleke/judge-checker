@@ -1,0 +1,419 @@
+"""Read labels and verdicts from JSONL and CSV files."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from judge_checker.errors import InputError
+from judge_checker.models import Item, LabelSet, Verdict
+
+_PASS = {"pass", "1", "1.0", "true"}
+_FAIL = {"fail", "0", "0.0", "false"}
+_CSV_FIELD_LIMIT = 2**30
+
+
+def parse_binary_label(value: object, *, where: str) -> int | None:
+    """Normalise a binary label to ``1`` (pass), ``0`` (fail) or ``None`` (missing).
+
+    Accepts ``pass``/``fail``, ``1``/``0`` and ``true``/``false`` in any case, JSON
+    booleans, and the numbers ``1``, ``0``, ``1.0``, ``0.0``. ``None`` and blank strings
+    are missing.
+
+    Parameters
+    ----------
+    value
+        The raw cell or JSON value.
+    where
+        Location prefix for error messages, e.g. ``"labels.jsonl line 14"``.
+
+    Raises
+    ------
+    InputError
+        If the value is not on the binary scale.
+
+    Examples
+    --------
+    >>> parse_binary_label(" PASS ", where="f line 1")
+    1
+    >>> parse_binary_label("", where="f line 1") is None
+    True
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if not text:
+            return None
+        if text in _PASS:
+            return 1
+        if text in _FAIL:
+            return 0
+    elif isinstance(value, (bool, int, float)):
+        if value == 1:
+            return 1
+        if value == 0:
+            return 0
+    raise InputError(
+        f"{where}: label {value!r} is not on the binary scale; "
+        "expected one of pass/fail, 1/0, true/false"
+    )
+
+
+def read_records(path: str | os.PathLike[str]) -> list[tuple[int, dict[str, Any]]]:
+    r"""Read a ``.jsonl`` or ``.csv`` file into ``(line_number, record)`` pairs.
+
+    JSONL blank lines are skipped. For CSV the header is line 1 and the first data row is
+    line 2. UTF-8 with or without a byte-order mark is accepted.
+
+    Raises
+    ------
+    InputError
+        For a missing file, unsupported suffix, undecodable or malformed content, or a
+        file with no rows.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> p = pathlib.Path(tempfile.mkdtemp()) / "a.jsonl"
+    >>> _ = p.write_text('{"id": "a"}\n')
+    >>> read_records(p)
+    [(1, {'id': 'a'})]
+    """
+    p = Path(path)
+    name = p.name
+    suffix = p.suffix.lower()
+    if suffix not in (".jsonl", ".csv"):
+        raise InputError(f"{name}: unsupported file type {suffix!r}; use .jsonl or .csv")
+    if not p.is_file():
+        raise InputError(f"{name}: file not found ({p})")
+    try:
+        with p.open(encoding="utf-8-sig", newline="") as handle:
+            text = handle.read()
+    except UnicodeDecodeError as exc:
+        raise InputError(
+            f"{name}: file is not valid UTF-8 ({exc.reason}); re-save it as UTF-8"
+        ) from exc
+    records = _read_jsonl(text, name) if suffix == ".jsonl" else _read_csv(text, name)
+    if not records:
+        raise InputError(f"{name}: no rows found")
+    return records
+
+
+def _read_jsonl(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
+    out: list[tuple[int, dict[str, Any]]] = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise InputError(f"{name} line {number}: invalid JSON ({exc.msg})") from exc
+        if not isinstance(obj, dict):
+            raise InputError(f"{name} line {number}: expected a JSON object per line")
+        out.append((number, obj))
+    return out
+
+
+def _read_csv(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
+    previous_limit = csv.field_size_limit(_CSV_FIELD_LIMIT)
+    try:
+        return _parse_csv(text, name)
+    finally:
+        csv.field_size_limit(previous_limit)
+
+
+def _parse_csv(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    header: list[str] | None = None
+    out: list[tuple[int, dict[str, Any]]] = []
+    previous = 0
+    while True:
+        start = previous + 1
+        try:
+            row = next(reader, None)
+        except csv.Error as exc:
+            raise InputError(
+                f"{name} line {start}: malformed CSV ({exc}); check for an unclosed or stray quote"
+            ) from exc
+        if row is None:
+            break
+        previous = reader.line_num
+        if not row:
+            continue
+        if header is None:
+            header = [h.strip() for h in row]
+            for column in header:
+                if header.count(column) > 1:
+                    raise InputError(f"{name} line {start}: column {column!r} appears twice")
+            continue
+        if len(row) > len(header):
+            raise InputError(
+                f"{name} line {start}: {len(row)} fields but the header has {len(header)}; "
+                "check for an unquoted comma"
+            )
+        row = row + [""] * (len(header) - len(row))
+        out.append((start, dict(zip(header, row, strict=True))))
+    return out
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _record_id(record: dict[str, Any], where: str) -> str:
+    value = record.get("id")
+    if _is_blank(value):
+        raise InputError(f"{where}: missing or empty 'id'; every row needs an id")
+    return str(value).strip()
+
+
+def _columns(records: list[tuple[int, dict[str, Any]]]) -> list[str]:
+    seen: dict[str, None] = {}
+    for _, record in records:
+        for key in record:
+            seen.setdefault(key, None)
+    return list(seen)
+
+
+def load_labels(path: str | os.PathLike[str]) -> LabelSet:
+    r"""Load binary human labels from a JSONL or CSV file.
+
+    Two shapes are accepted, detected from the columns:
+
+    * **wide**: ``id`` plus ``human_label`` (one annotator, named ``human``) or several
+      ``human_label_<annotator>`` columns. If an ``output`` column is present, an
+      :class:`~judge_checker.models.Item` is built per row (``input``, ``output_b`` and
+      ``reference`` are used when present; other columns go to ``metadata``).
+    * **long**: ``id``, ``annotator``, ``label``; one row per label.
+
+    Empty cells and JSON ``null`` are missing labels (stored as ``nan``). Ids are read as
+    strings, so ``7`` and ``"7"`` are the same id.
+
+    Raises
+    ------
+    InputError
+        With the file name and line number for any problem in the input.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> p = pathlib.Path(tempfile.mkdtemp()) / "labels.csv"
+    >>> _ = p.write_text("id,human_label\na,pass\nb,\n")
+    >>> ls = load_labels(p)
+    >>> ls.ids, ls.annotators, ls.matrix.tolist()
+    (['a', 'b'], ['human'], [[1.0], [nan]])
+    """
+    records = read_records(path)
+    name = Path(path).name
+    columns = _columns(records)
+    if "annotator" in columns and "label" in columns:
+        return _load_long(records, name)
+    return _load_wide(records, name, columns)
+
+
+def _load_wide(
+    records: list[tuple[int, dict[str, Any]]], name: str, columns: list[str]
+) -> LabelSet:
+    prefix = "human_label_"
+    named = [c for c in columns if c.startswith(prefix) and len(c) > len(prefix)]
+    if "human_label" in columns and named:
+        raise InputError(
+            f"{name}: has both 'human_label' and {', '.join(repr(c) for c in named)}; "
+            "use one or the other"
+        )
+    if "human_label" in columns:
+        label_cols, annotators = ["human_label"], ["human"]
+    elif named:
+        label_cols, annotators = named, [c[len(prefix) :] for c in named]
+    else:
+        raise InputError(
+            f"{name}: no label column found (columns: {', '.join(columns)}). Use a wide file "
+            "with 'human_label' or 'human_label_<annotator>' columns, or a long file with "
+            "'id', 'annotator' and 'label' columns"
+        )
+    with_items = "output" in columns
+    reserved = {"id", "output", "input", "output_b", "reference", *label_cols}
+
+    ids: list[str] = []
+    first_line: dict[str, int] = {}
+    items: list[Item] = []
+    matrix = np.full((len(records), len(label_cols)), np.nan)
+    for row, (number, record) in enumerate(records):
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        if item_id in first_line:
+            raise InputError(
+                f"{where}: duplicate id {item_id!r} (first seen on line {first_line[item_id]}); "
+                "ids must be unique"
+            )
+        first_line[item_id] = number
+        ids.append(item_id)
+        for col, label_col in enumerate(label_cols):
+            parsed = parse_binary_label(record.get(label_col), where=where)
+            if parsed is not None:
+                matrix[row, col] = parsed
+        if with_items:
+            if _is_blank(record.get("output")):
+                raise InputError(f"{where}: 'output' is empty; fill it in or drop the column")
+
+            def optional(key: str, record: dict[str, Any] = record) -> str | None:
+                value = record.get(key)
+                return None if _is_blank(value) else str(value)
+
+            items.append(
+                Item(
+                    id=item_id,
+                    input=optional("input"),
+                    output=str(record["output"]),
+                    output_b=optional("output_b"),
+                    reference=optional("reference"),
+                    metadata={k: v for k, v in record.items() if k not in reserved},
+                )
+            )
+    return LabelSet(ids=ids, annotators=annotators, matrix=matrix, items=items)
+
+
+def _load_long(records: list[tuple[int, dict[str, Any]]], name: str) -> LabelSet:
+    ids: dict[str, int] = {}
+    annotators: dict[str, int] = {}
+    cells: dict[tuple[int, int], tuple[int, int | None]] = {}
+    for number, record in records:
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        annotator = record.get("annotator")
+        if _is_blank(annotator):
+            raise InputError(f"{where}: missing or empty 'annotator'")
+        row = ids.setdefault(item_id, len(ids))
+        col = annotators.setdefault(str(annotator).strip(), len(annotators))
+        if (row, col) in cells:
+            raise InputError(
+                f"{where}: duplicate label for id {item_id!r} and annotator "
+                f"{str(annotator).strip()!r} (first seen on line {cells[(row, col)][0]})"
+            )
+        cells[(row, col)] = (number, parse_binary_label(record.get("label"), where=where))
+    matrix = np.full((len(ids), len(annotators)), np.nan)
+    for (row, col), (_, label) in cells.items():
+        if label is not None:
+            matrix[row, col] = label
+    return LabelSet(ids=list(ids), annotators=list(annotators), matrix=matrix, items=[])
+
+
+def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> list[Verdict]:
+    r"""Load verdicts a judge has already produced (no LLM calls).
+
+    Required columns are ``id`` and ``judge_label``. Optional columns: ``sample_index``
+    (default 0), ``judge_id`` (overrides the argument per row) and ``raw``. Labels are
+    normalised to ``1`` (pass) and ``0`` (fail).
+
+    Raises
+    ------
+    InputError
+        With the file name and line number, including for a blank ``judge_label``.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> p = pathlib.Path(tempfile.mkdtemp()) / "verdicts.csv"
+    >>> _ = p.write_text("id,judge_label\na,pass\nb,fail\n")
+    >>> [(v.item_id, v.label) for v in load_verdicts(p)]
+    [('a', 1), ('b', 0)]
+    """
+    records = read_records(path)
+    name = Path(path).name
+    columns = _columns(records)
+    if "id" not in columns or "judge_label" not in columns:
+        raise InputError(
+            f"{name}: needs 'id' and 'judge_label' columns (columns: {', '.join(columns)})"
+        )
+    out: list[Verdict] = []
+    first_line: dict[tuple[str, int], int] = {}
+    for number, record in records:
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        label = parse_binary_label(record.get("judge_label"), where=where)
+        if label is None:
+            raise InputError(
+                f"{where}: judge_label is empty; the judge must return a verdict for every "
+                "row, so fill it in or remove the row"
+            )
+        raw_index = record.get("sample_index")
+        try:
+            sample_index = 0 if _is_blank(raw_index) else int(str(raw_index).strip())
+        except ValueError:
+            raise InputError(f"{where}: sample_index {raw_index!r} is not an integer") from None
+        if sample_index < 0:
+            raise InputError(f"{where}: sample_index must be 0 or more, got {sample_index}")
+        key = (item_id, sample_index)
+        if key in first_line:
+            raise InputError(
+                f"{where}: duplicate verdict for id {item_id!r} sample {sample_index} "
+                f"(first seen on line {first_line[key]})"
+            )
+        first_line[key] = number
+        row_judge = record.get("judge_id")
+        raw = record.get("raw")
+        out.append(
+            Verdict(
+                item_id=item_id,
+                label=label,
+                raw=None if _is_blank(raw) else str(raw),
+                sample_index=sample_index,
+                judge_id=judge_id if _is_blank(row_judge) else str(row_judge).strip(),
+            )
+        )
+    return out
+
+
+def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.float64]:
+    """Return the judge's sample-0 verdict for each labelled item, in ``labels.ids`` order.
+
+    Verdicts with ``sample_index`` other than 0 are ignored.
+
+    Raises
+    ------
+    InputError
+        If a labelled id has no verdict, or a verdict id is not among the labelled ids.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> ls = LabelSet(ids=["a", "b"], annotators=["h"], matrix=np.ones((2, 1)), items=[])
+    >>> vs = [Verdict(item_id=i, label=x, judge_id="j") for i, x in [("b", 0), ("a", 1)]]
+    >>> align_verdicts(ls, vs).tolist()
+    [1.0, 0.0]
+    """
+    by_id = {v.item_id: v for v in verdicts if v.sample_index == 0}
+    known = set(labels.ids)
+    missing = [i for i in labels.ids if i not in by_id]
+    unknown = sorted({v.item_id for v in verdicts if v.item_id not in known})
+    problems: list[str] = []
+    if missing:
+        problems.append(f"{len(missing)} labelled items have no verdict (first {_first(missing)})")
+    if unknown:
+        problems.append(
+            f"{len(unknown)} verdict ids are not in the labels (first {_first(unknown)})"
+        )
+    if problems:
+        raise InputError(
+            "; ".join(problems) + ". Check that the labels and verdicts files come from the "
+            "same item set and that ids were not changed"
+        )
+    values: list[float] = []
+    for item_id in labels.ids:
+        label = parse_binary_label(by_id[item_id].label, where=f"verdict for id {item_id!r}")
+        if label is None:
+            raise InputError(f"verdict for id {item_id!r}: label is empty")
+        values.append(float(label))
+    return np.array(values, dtype=np.float64)
+
+
+def _first(ids: list[str]) -> str:
+    return ", ".join(ids[:5])
