@@ -65,3 +65,9 @@ class JudgeCard(BaseModel):
     def to_json(self, indent: int | None = 2) -> str:
         """Render the card as strict JSON (undefined numbers become ``null``)."""
         return self.model_dump_json(indent=indent) + "\n"
+
+    def to_markdown(self) -> str:
+        """Render the card as a Markdown report."""
+        from judge_checker.report.markdown import render_markdown
+
+        return render_markdown(self)
