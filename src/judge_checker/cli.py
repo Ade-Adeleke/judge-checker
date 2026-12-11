@@ -83,8 +83,20 @@ def validate_command(
         str | None, typer.Option("--levels", help="Ordinal scale as MIN-MAX, such as 1-5.")
     ] = None,
     annotator: Annotated[
-        str | None, typer.Option("--annotator", help="Annotator to compare with.")
+        str | None,
+        typer.Option(
+            "--annotator", help="Compare with one annotator (default: the consensus of all)."
+        ),
     ] = None,
+    combine: Annotated[
+        str,
+        typer.Option(
+            "--combine", help="How several annotators become one label: majority or unanimous."
+        ),
+    ] = "majority",
+    min_labels: Annotated[
+        int, typer.Option("--min-labels", help="Exclude items with fewer labels than this.")
+    ] = 1,
     judge_id: Annotated[str | None, typer.Option("--judge-id", help="Name for the judge.")] = None,
     fail_under_kappa: Annotated[
         float | None,
@@ -101,6 +113,8 @@ def validate_command(
     formats = _parse_formats(fmt)
     if scale not in _SCALES:
         _fail(f"unknown --scale {scale!r}; use binary, ordinal or nominal")
+    if combine not in ("majority", "unanimous"):
+        _fail(f"unknown --combine {combine!r}; use majority or unanimous")
     declared_levels = None if levels is None else _parse_levels(levels, scale)
     if out is None and len(formats) > 1:
         _fail("several formats need --out DIR; or choose one with --format json|md")
@@ -111,6 +125,8 @@ def validate_command(
             scale=scale,  # type: ignore[arg-type]
             levels=declared_levels,
             annotator=annotator,
+            combine=combine,  # type: ignore[arg-type]
+            min_labels=min_labels,
             judge_id=judge_id,
             ci=ci,
             bootstrap=bootstrap,

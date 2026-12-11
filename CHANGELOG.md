@@ -38,8 +38,22 @@ All notable changes to this project are documented here. The format follows
   seeded ordinal example dataset (`examples/ordinal_*.jsonl`).
 - Scales are limited to 101 levels, and out-of-scale values (including on items with no human label) are errors that name the item.
 - Nominal cards warn when the judge used categories no human used.
+- Several annotators: `validate` compares the judge with the consensus (`combine="majority"`
+  or `"unanimous"`, `min_labels`), excludes and counts ties, and `--combine`/`--min-labels`
+  expose this. `annotator=` still picks one annotator.
+- `human_agreement` on the card for two or more annotators: Fleiss' kappa, Krippendorff's alpha
+  with missing data, per-annotator kappas, the leave-one-annotator-out human ceiling and the judge scored on the
+  same footing (`judge_like_for_like`), with
+  seeded bootstrap intervals; Fleiss' kappa is checked against statsmodels and alpha against
+  the `krippendorff` package.
+- Seeded three-annotator example dataset (`examples/multi_*.jsonl`).
 
 ### Changed
 
 - Undefined estimates are written as `null` in JSON (strict JSON) instead of `NaN`.
 - `JudgeCard.interval_method` can now be `mixed`; `bootstrap` defaults per scale.
+- A labels file with several annotators no longer needs `--annotator`: the consensus is used.
+- Several annotators: an annotator whose kappa is 0 by construction (a single category) is now
+  undefined and left out of the human ceiling; errors and warnings about `--combine` and
+  `--min-labels` give advice that fits the options used, and those options on a single-annotator
+  file are flagged as having no effect.

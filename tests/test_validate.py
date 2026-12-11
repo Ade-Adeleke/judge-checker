@@ -105,10 +105,11 @@ def multi_annotator_labels(tmp_path: Path) -> Path:
     return p
 
 
-def test_multi_annotator_requires_choice(tmp_path: Path) -> None:
+def test_multi_annotator_defaults_to_consensus(tmp_path: Path) -> None:
     _, verdicts = write_files(tmp_path, 15, 0, 0, 15)
-    with pytest.raises(InputError, match=r"annotator=.*\ba\b.*\bb\b|\ba\b.*\bb\b.*annotator"):
-        validate(multi_annotator_labels(tmp_path), verdicts)
+    card = validate(multi_annotator_labels(tmp_path), verdicts)
+    assert card.annotator == "consensus (majority of 2 annotators: a, b)"
+    assert card.human_agreement is not None
 
 
 def test_annotator_selects_column(tmp_path: Path) -> None:

@@ -114,7 +114,7 @@ def test_bad_label_reports_file_and_line_exit_2(tmp_path: Path) -> None:
     assert "labels.jsonl line 2: label 'yes'" in r.stderr
 
 
-def test_multi_annotator_exit_2_then_annotator_flag_exit_0(tmp_path: Path) -> None:
+def test_multi_annotator_uses_consensus_and_annotator_flag_selects_one(tmp_path: Path) -> None:
     _, verdicts = write_files(tmp_path, 15, 0, 0, 15)
     multi = tmp_path / "multi.csv"
     multi.write_text(
@@ -124,7 +124,9 @@ def test_multi_annotator_exit_2_then_annotator_flag_exit_0(tmp_path: Path) -> No
             for k in range(30)
         )
     )
-    assert run("--labels", str(multi), "--verdicts", verdicts).exit_code == 2
+    r = run("--labels", str(multi), "--verdicts", verdicts)
+    assert r.exit_code == 0, r.stderr
+    assert "annotator: consensus (majority of 2 annotators: a, b)" in r.stdout
     r = run("--labels", str(multi), "--verdicts", verdicts, "--annotator", "a")
     assert r.exit_code == 0, r.stderr
     assert "annotator: a" in r.stdout

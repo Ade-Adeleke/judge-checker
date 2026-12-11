@@ -79,3 +79,23 @@ def test_committed_ordinal_example_matches_generator() -> None:
     for name, rows in (("ordinal_labels.jsonl", labels), ("ordinal_verdicts.jsonl", verdicts)):
         lines = (EXAMPLES / name).read_text().splitlines()
         assert [json.loads(line) for line in lines] == rows
+
+
+def test_multi_example_is_reproducible_and_messy(tmp_path: Path) -> None:
+    script = load_script()
+    assert script.main(["--kind", "multi", "--out", str(tmp_path)]) == 0
+    for name in ("multi_labels.jsonl", "multi_verdicts.jsonl"):
+        assert (tmp_path / name).read_bytes() == (EXAMPLES / name).read_bytes()
+    rows = [json.loads(line) for line in (EXAMPLES / "multi_labels.jsonl").read_text().splitlines()]
+    cols = ["human_label_ann1", "human_label_ann2", "human_label_ann3"]
+    assert all(c in rows[0] for c in cols)
+    assert any(r[c] is None for r in rows for c in cols)  # missing labels
+    assert any(len({r[c] for c in cols if r[c] is not None}) > 1 for r in rows)  # disagreement
+
+
+def test_multi_example_builds_a_three_annotator_card() -> None:
+    from judge_checker import validate
+
+    card = validate(EXAMPLES / "multi_labels.jsonl", EXAMPLES / "multi_verdicts.jsonl")
+    assert card.human_agreement is not None
+    assert card.human_agreement.annotators == ["ann1", "ann2", "ann3"]
