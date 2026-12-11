@@ -3,4 +3,8 @@
 Placeholder release. The project is in early development.
 """
 
+from judge_checker.models import Estimate, Item, LabelSet, Verdict
+
 __version__ = "0.0.1"
+
+__all__ = ["Estimate", "Item", "LabelSet", "Verdict", "__version__"]

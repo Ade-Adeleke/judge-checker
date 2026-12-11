@@ -68,8 +68,8 @@ files = ["src"]
 python_version = "3.10"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=judge_checker --cov-report=term-missing"
+testpaths = ["tests", "src"]
+addopts = "--doctest-modules --cov=judge_checker --cov-report=term-missing"
 
 [tool.coverage.run]
 branch = true
