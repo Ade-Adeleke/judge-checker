@@ -96,7 +96,7 @@ def test_single_annotator_card_has_no_human_block(tmp_path: Path) -> None:
 def test_nothing_left_is_a_clear_error(tmp_path: Path) -> None:
     rows = [("i0", "1", "0", "", "1"), ("i1", "0", "1", "", "0")]
     labels, verdicts = write(tmp_path, rows)
-    with pytest.raises(InputError, match=r"no item has a consensus label.*combine"):
+    with pytest.raises(InputError, match=r"no item has a consensus label.*disagree on every"):
         validate(labels, verdicts)
 
 
@@ -175,3 +175,33 @@ def test_card_reports_judge_like_for_like_with_the_ceiling(tmp_path: Path) -> No
     assert h is not None and h.judge_like_for_like is not None
     assert h.judge_like_for_like.n == h.ceiling.n
     assert JudgeCard.model_validate_json(card.to_json()).human_agreement == h
+
+
+def test_no_consensus_advice_fits_the_options_used(tmp_path: Path) -> None:
+    rows = [("i0", "1", "0", "", "1"), ("i1", "0", "1", "", "0")]
+    labels, verdicts = write(tmp_path, rows)
+    with pytest.raises(InputError) as plain:
+        validate(labels, verdicts)
+    assert "disagree on every" in str(plain.value)
+    assert "combine=" not in str(plain.value) and "min_labels" not in str(plain.value)
+    with pytest.raises(InputError, match="majority"):
+        validate(labels, verdicts, combine="unanimous")
+    with pytest.raises(InputError, match="minimum number of labels"):
+        validate(labels, verdicts, min_labels=3)
+
+
+def test_option_errors_name_the_cli_flag() -> None:
+    with pytest.raises(InputError, match="--min-labels"):
+        validate("nope.csv", "nope2.csv", min_labels=0)
+    with pytest.raises(InputError, match="--combine"):
+        validate("nope.csv", "nope2.csv", combine="median")  # type: ignore[arg-type]
+
+
+def test_combine_options_on_a_single_annotator_file_are_flagged(tmp_path: Path) -> None:
+    labels, verdicts = write(
+        tmp_path, [(r[0], r[1], r[4]) for r in ROWS], header="id,human_label\n"
+    )
+    plain = validate(labels, verdicts)
+    assert not any("one annotator" in w for w in plain.agreement.warnings)
+    flagged = validate(labels, verdicts, combine="unanimous", min_labels=2)
+    assert any("one annotator" in w and "no effect" in w for w in flagged.agreement.warnings)

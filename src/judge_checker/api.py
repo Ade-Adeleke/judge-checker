@@ -146,11 +146,16 @@ def validate(
         consensus = combine_labels(label_set.matrix, rule=combine, min_labels=min_labels)
         human = consensus.labels
         if np.isnan(human).all():
+            if consensus.n_below_min:
+                advice = "lower the minimum number of labels (--min-labels)"
+            elif combine == "unanimous":
+                advice = "use the majority rule instead of unanimous (--combine majority)"
+            else:
+                advice = "the annotators disagree on every labelled item, so check the labels"
             raise InputError(
                 f"no item has a consensus label ({consensus.n_no_consensus} tied or "
                 f"disagreeing, {consensus.n_below_min} with fewer than {min_labels} labels, "
-                f"{consensus.n_unlabelled} unlabelled); try combine='majority' with more "
-                "overlapping labels, or a smaller min_labels"
+                f"{consensus.n_unlabelled} unlabelled); {advice}"
             )
         dropped = (consensus.n_votes > 0) & np.isnan(human)
         keep = ~dropped
@@ -218,6 +223,10 @@ def validate(
         else:
             gated, gate_name = agreement.cohen_kappa, "cohen_kappa"
     agreement.warnings.extend(tie_warnings)
+    if not many and (combine != "majority" or min_labels != 1):
+        agreement.warnings.append(
+            "combine and min_labels have no effect: the labels file has one annotator."
+        )
     humans = None
     if many:
         if scale == "binary":

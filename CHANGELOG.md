@@ -53,3 +53,7 @@ All notable changes to this project are documented here. The format follows
 - Undefined estimates are written as `null` in JSON (strict JSON) instead of `NaN`.
 - `JudgeCard.interval_method` can now be `mixed`; `bootstrap` defaults per scale.
 - A labels file with several annotators no longer needs `--annotator`: the consensus is used.
+- Several annotators: an annotator whose kappa is 0 by construction (a single category) is now
+  undefined and left out of the human ceiling; errors and warnings about `--combine` and
+  `--min-labels` give advice that fits the options used, and those options on a single-annotator
+  file are flagged as having no effect.

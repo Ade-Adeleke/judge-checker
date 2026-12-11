@@ -81,7 +81,7 @@ stay in `agreement.confusion.n_excluded` (or `n_excluded` on ordinal and nominal
 | `krippendorff_alpha`, `alpha_level` | Alpha over every item with two or more labels; `ordinal` level on ordinal scales, `nominal` otherwise. |
 | `ceiling`, `ceiling_kappa` | The mean over annotators of their kappa against the consensus of the others. `ceiling_kappa` is `weighted_kappa` for ordinal scales and `cohen_kappa` otherwise: the same kappa the judge is gated on. |
 | `judge_like_for_like` | The judge's kappa against each annotator's leave-one-annotator-out consensus (on the items that annotator labelled), averaged. Compare this, not the judge's kappa against the full consensus, with `ceiling`: leave-one-out consensuses drop the items where the others tie, so the two figures are scored on different items. |
-| `per_annotator` | One `{annotator, kappa}` per annotator: that annotator against the consensus of the others. |
+| `per_annotator` | One `{annotator, kappa}` per annotator: that annotator against the consensus of the others. A kappa that cannot be computed (no item to compare, or either side used a single category) is `null`, is left out of the `ceiling` average and `judge_like_for_like`, and has a warning. |
 | `n_resamples` | Bootstrap resamples (the `--bootstrap` value, or 1000 when it is 0 or unset). |
 | `warnings` | Anything undefined or averaged over fewer annotators. |
 

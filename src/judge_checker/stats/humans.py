@@ -57,9 +57,14 @@ def combine_labels(
     (1.0, 1, 1)
     """
     if rule not in ("majority", "unanimous"):
-        raise InputError(f"unknown rule {rule!r}; use 'majority' or 'unanimous'")
+        raise InputError(
+            f"unknown rule {rule!r}; use 'majority' or 'unanimous' (command line: --combine)"
+        )
     if isinstance(min_labels, bool) or not isinstance(min_labels, int) or min_labels < 1:
-        raise InputError(f"min_labels={min_labels!r} must be a whole number of 1 or more")
+        raise InputError(
+            f"min_labels={min_labels!r} must be a whole number of 1 or more "
+            "(command line: --min-labels)"
+        )
     m = np.asarray(matrix, dtype=np.float64)
     if m.ndim != 2:
         raise InputError("labels must be a 2-D items x annotators matrix")
@@ -334,6 +339,14 @@ def human_agreement(
     for s_a in cell_ind:
         used_any |= np.asarray(s_a.sum(axis=1)).ravel() > 0
 
+    def table_kappa(tables: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Kappa per table, undefined (not 0) when either side used a single category."""
+        kappa = kappa_statistic(tables, weights)
+        single = ((tables.sum(axis=2) > 0).sum(axis=1) == 1) | (
+            (tables.sum(axis=1) > 0).sum(axis=1) == 1
+        )
+        return np.asarray(np.where(single, np.nan, kappa))
+
     def statistics(
         w: NDArray[np.float64],
     ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
@@ -347,17 +360,11 @@ def human_agreement(
         o = np.asarray((coincidence.T @ w.T).T).reshape(-1, k, k)
         alpha = np.asarray(krippendorff_alpha_from_coincidence(o, lv, alpha_level))
         kappas = np.stack(
-            [
-                kappa_statistic(np.asarray((s_a.T @ w.T).T).reshape(-1, k, k), weights)
-                for s_a in cell_ind
-            ]
+            [table_kappa(np.asarray((s_a.T @ w.T).T).reshape(-1, k, k)) for s_a in cell_ind]
         )
         judge_kappas = (
             np.stack(
-                [
-                    kappa_statistic(np.asarray((s_j.T @ w.T).T).reshape(-1, k, k), weights)
-                    for s_j in judge_ind
-                ]
+                [table_kappa(np.asarray((s_j.T @ w.T).T).reshape(-1, k, k)) for s_j in judge_ind]
             )
             if judge_ind
             else np.empty((0, w.shape[0]))
@@ -389,9 +396,9 @@ def human_agreement(
     warnings: list[str] = []
     suffix = f"bootstrap percentile interval over {bootstrap} item resamples"
 
-    def estimate(value: float, reps: NDArray[np.float64], n: int, method: str, label: str,
-                 undefined_interval: bool = False) -> Estimate:  # fmt: skip
-        if math.isnan(value) or undefined_interval:
+    def estimate(value: float, reps: NDArray[np.float64], n: int, method: str, label: str
+                 ) -> Estimate:  # fmt: skip
+        if math.isnan(value):
             low = high = math.nan
         else:
             low, high, dropped = percentile_interval(reps, ci)
@@ -436,24 +443,23 @@ def human_agreement(
         table = np.asarray(cell_ind[a].T @ cnt).reshape(k, k)
         n_a = int(table.sum())
         value = float(point_k[a])
-        single = bool((table.sum(axis=1) > 0).sum() == 1 or (table.sum(axis=0) > 0).sum() == 1)
         est = estimate(
             value,
             rep_k[a],
             n_a,
             f"{kappa_text} against the {rule} of the other annotators",
             f"{name}'s kappa",
-            undefined_interval=single,
         )
         if math.isnan(value):
-            warnings.append(
-                f"{name}: kappa is undefined (no item to compare with the other annotators, "
-                "or one category throughout)."
+            hint = (
+                f" With min_labels={min_labels} (--min-labels) the others' consensus needs at "
+                f"least {min_labels} labels per item; try a smaller value."
+                if min_labels > 1
+                else ""
             )
-        elif single:
             warnings.append(
-                f"{name}: kappa is 0 by construction because they or the others used a single "
-                "category, so its interval is undefined."
+                f"{name}: kappa is undefined (no item to compare with the other annotators, or "
+                f"they or the others used a single category) and is left out of the ceiling.{hint}"
             )
         per_annotator.append(AnnotatorKappa(annotator=str(name), kappa=est))
     n_defined = int((~np.isnan(point_k)).sum())

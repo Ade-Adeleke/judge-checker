@@ -206,3 +206,21 @@ def test_judge_must_line_up_and_be_complete() -> None:
         human_agreement(
             mat, names(3), kind="binary", levels=[0, 1], bootstrap=100, judge=[NAN] * 20
         )
+
+
+def test_min_labels_that_empties_the_ceiling_is_named_in_the_warning() -> None:
+    mat = panel(30, 2, seed=16, missing=0.0)
+    res = human_agreement(mat, names(2), kind="binary", levels=[0, 1], bootstrap=100, min_labels=2)
+    assert math.isnan(res.ceiling.value)
+    assert any("min_labels" in w and "--min-labels" in w for w in res.warnings)
+
+
+def test_single_label_annotator_is_left_out_of_the_ceiling() -> None:
+    mat = panel(60, 3, seed=17, missing=0.0)
+    mat[1:, 2] = NAN  # annotator 2 labelled one item only
+    res = human_agreement(mat, names(3), kind="binary", levels=[0, 1], bootstrap=100)
+    first, second, third = (e.kappa.value for e in res.per_annotator)
+    assert math.isnan(third)
+    assert res.ceiling.value == pytest.approx((first + second) / 2)
+    assert any("averages 2 of 3" in w for w in res.warnings)
+    assert any("ann2" in w for w in res.warnings)
