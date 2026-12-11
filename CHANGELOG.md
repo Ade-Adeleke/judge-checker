@@ -65,5 +65,6 @@ All notable changes to this project are documented here. The format follows
   undefined and left out of the human ceiling; errors and warnings about `--combine` and
   `--min-labels` give advice that fits the options used, and those options on a single-annotator
   file are flagged as having no effect.
-- The source archive no longer includes `CLAUDE.md` or the planning notes, and the package
-  metadata no longer says placeholder (version 0.1.0, Alpha).
+- The package metadata no longer says placeholder (version 0.1.0, Alpha).
+- `.github/workflows/publish.yml` publishes to PyPI (trusted publishing) when a GitHub release
+  is published; it re-runs the release check first.

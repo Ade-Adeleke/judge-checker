@@ -8,7 +8,7 @@ Checks, in order (the first failure stops the run with a non-zero exit and the r
 1. ``pyproject.toml`` and ``src/judge_checker/_version.py`` agree on the version, and
    ``CHANGELOG.md`` has a ``## [<version>]`` heading.
 2. ``uv build`` into a temporary directory makes one wheel and one sdist.
-3. The wheel has ``py.typed``; neither archive contains ``CLAUDE.md`` or the planning notes.
+3. The wheel has ``py.typed``; neither archive contains private files, ``.env`` files or ``dist/``.
 4. A clean virtual environment installs the wheel, and ``judge-checker --version`` prints the
    version.
 5. ``judge-checker validate`` runs on copies of the bundled examples (binary, ordinal,
@@ -184,7 +184,7 @@ def main() -> int:
             wheel, sdist = build(ROOT, work / "dist")
             print(f"ok: built {wheel.name} and {sdist.name}")
             check_archives(wheel, sdist, ROOT)
-            print("ok: wheel is typed; no CLAUDE.md or planning notes in either archive")
+            print("ok: wheel is typed; no private files in either archive")
             smoke_test(wheel, version, ROOT, work)
             print("ok: clean install runs judge-checker --version and validate")
     except ReleaseCheckError as exc:
