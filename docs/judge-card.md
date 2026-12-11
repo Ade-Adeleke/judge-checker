@@ -16,7 +16,7 @@ meaning changes. Adding a field does not change it.
 | `schema_version` | See above. |
 | `judge_checker_version` | Package version that wrote the card. |
 | `judge_id` | The judge validated: `--judge-id` (selects rows when the verdicts file names several judges), the verdicts' `judge_id` column, or `judge`. |
-| `label_kind` | `binary`, `ordinal` or `nominal` (the `--scale`). |
+| `label_kind` | `binary`, `ordinal`, `nominal` or `pairwise` (the `--scale`). |
 | `labels_file`, `verdicts_file` | File base names only. |
 | `annotator` | Whose human labels were compared with the judge: one annotator's name, or `consensus (majority of 3 annotators: a, b, c)` (or `unanimous`) when the labels file has several and `--annotator` was not given. |
 | `n_items_labelled` | Items in the labels file, including those with a missing label. |
@@ -88,3 +88,11 @@ stay in `agreement.confusion.n_excluded` (or `n_excluded` on ordinal and nominal
 All intervals here are seeded item-level percentile bootstraps. A `judge_like_for_like` near the
 `ceiling` means the judge agrees with the consensus about as well as a human annotator does
 with the others; one far below it means the judge is doing worse than a typical human.
+
+## Pairwise cards
+
+For `label_kind` of `pairwise` the card is a nominal card (see above) whose `levels` are always
+`["A", "B", "tie"]`, in that order, and whose `confusion` is always 3 by 3 (rows human, columns
+judge) even when a category never occurs. `weighted_kappa` is `null`, `alpha_level` is
+`nominal`, and the `--fail-under-kappa` gate uses `cohen_kappa`. Several annotators add
+`human_agreement` exactly as for nominal scales.

@@ -4,10 +4,11 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: early development.** The 0.0.1 release on PyPI is a placeholder. From a clone you
-> can already validate a judge against human labels on pass/fail, ordinal (for example 1 to 5)
-> and nominal scales, from one annotator or several: `judge-checker validate` writes a judge card
-> (JSON and Markdown). Running judges, corrected pass rates and bias probes are planned.
+> **Status: v0.1 is ready to release but not yet published.** The 0.0.1 release on PyPI is a
+> placeholder, so install from a clone. You can validate a judge you have already run against
+> human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
+> scales, from one annotator or several: `judge-checker validate` writes a judge card (JSON and
+> Markdown). Running judges, corrected pass rates and bias probes are planned.
 
 ## Quick start
 
@@ -88,6 +89,39 @@ The scale is the whole numbers from the lowest to the highest score seen; declar
 A scale may have at most 101 levels (enough for 0 to 100 scores), so a mistyped score such as `100000` is an error rather than a hang. If the judge uses a nominal category no human used, the card warns, since it is often a spelling difference such as `1.0` against `1`.
 The `--fail-under-kappa` gate uses the weighted kappa for ordinal scales.
 
+### Pairwise (A/B/tie)
+
+For comparisons where the judge, and the humans, pick response A, response B or a tie, use
+`--scale pairwise`. Labels are `A`, `B` or `tie` in any capitalisation, and the scoring is the
+nominal one (Cohen's kappa and Krippendorff's alpha, no weighting), always over the three
+categories so the confusion matrix is 3 by 3 even if one never occurs:
+
+```bash
+judge-checker validate --scale pairwise \
+  --labels examples/pairwise_labels.jsonl --verdicts examples/pairwise_verdicts.jsonl
+```
+
+```text
+## Agreement with human labels
+
+| Statistic | Estimate | 95% CI | n |
+|---|---|---|---|
+| Percent agreement (not chance-corrected) | 0.766 | 0.701 to 0.820 | 192 |
+| Cohen's kappa | 0.646 | 0.556 to 0.736 | 192 |
+| Krippendorff's alpha (nominal) | 0.646 | 0.553 to 0.733 | 192 |
+
+## Confusion matrix
+
+| | Judge A | Judge B | Judge tie |
+|---|---|---|---|
+| Human A | 58 | 5 | 4 |
+| Human B | 15 | 50 | 8 |
+| Human tie | 5 | 8 | 39 |
+```
+
+Several annotators work as for the other scales. This release does not yet probe position bias
+(swapping A and B); that arrives with the bias probes.
+
 ### Several annotators
 
 When the labels file has several annotators (`human_label_<name>` columns, or long format), the
@@ -160,7 +194,7 @@ instead.
 | `--out DIR` | Write `card.json` and/or `card.md` into `DIR` (created if needed). Without it the card is printed. |
 | `--format md,json` | Which formats to produce (default `md`). Several formats need `--out`. |
 | `--ci 0.95` | Confidence level. |
-| `--scale binary\|ordinal\|nominal` | The label scale (default `binary`). |
+| `--scale binary\|ordinal\|nominal\|pairwise` | The label scale (default `binary`). |
 | `--levels MIN-MAX` | Ordinal scale, such as `1-5` (default: the scores seen). |
 | `--bootstrap N --seed S` | Seeded bootstrap over items (`N` from 100 to 1,000,000; `S` of 0 or more). Default: off for binary (analytic intervals); 1000 resamples for Krippendorff's alpha on ordinal and nominal scales. |
 | `--annotator NAME` | Compare with one annotator. Default: their consensus when the file has several. |
@@ -170,6 +204,7 @@ instead.
 | `--fail-under-kappa X` | Exit with code 1 if kappa is below `X` or cannot be computed (quadratic weighted kappa for ordinal, Cohen's kappa otherwise). |
 
 Exit codes: `0` ok, `1` a gate failed (the card is still written), `2` bad input or usage.
+`judge-checker --version` prints the installed version.
 Same inputs and seed give byte-identical cards.
 
 ### In CI
@@ -213,6 +248,8 @@ standard error for kappa) or a seeded bootstrap over items.
 Krippendorff's alpha (ordinal or nominal level) and the confusion matrix. Kappa intervals are
 analytic; alpha's interval is a seeded bootstrap over items.
 
+**Pairwise (A/B/tie):** the nominal statistics over the three fixed categories `A`, `B`, `tie`.
+
 **Several annotators:** the judge is compared with the consensus label (`majority`: the single
 most-voted label; `unanimous`: everyone agrees; ties are excluded, counted and never broken at
 random). The card adds Fleiss' kappa (items labelled by every annotator), Krippendorff's alpha
@@ -237,14 +274,20 @@ JSONL or CSV, in two shapes:
 Verdicts: `id` and `judge_label` columns (optional `sample_index`, `judge_id`, `raw`). If the
 file has several judges in a `judge_id` column, pick one with `--judge-id`.
 
-Labels depend on the scale. Binary: `pass`/`fail`, `1`/`0` or `true`/`false` in any case.
+Labels depend on the scale. Pairwise: `A`, `B` or `tie` in any capitalisation (pairwise files may
+also carry an `output_b` column for the second response). Binary: `pass`/`fail`, `1`/`0` or `true`/`false` in any case.
 Ordinal: whole numbers (`3`, `"3"` and `3.0` are the same). Nominal: any text or numbers
 (trimmed, case-sensitive). An empty cell is a missing human label (with several annotators, an
 annotator who skipped an item); the judge must answer every item. Bad input fails with the file name and line number.
 
+## Performance
+
+End to end (loading the files included), `validate` on 100,000 items takes about 3 to 4 seconds
+on a laptop: binary with a 1000-resample bootstrap, a 5-level ordinal scale, or three
+annotators. `tests/test_performance.py` guards this.
+
 ## Planned
 
-- Pairwise (A/B) labels
 - Running judges (LLM) and consistency checks
 - Pass rates corrected for the judge's error rate, with confidence intervals
 - Bias probes (position, length, self-preference)

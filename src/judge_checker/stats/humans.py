@@ -28,6 +28,12 @@ class Consensus(NamedTuple):
     ``labels`` is ``nan`` where there is no consensus. The three counts are disjoint:
     ``n_unlabelled`` items have no label at all, ``n_below_min`` have labels but fewer than
     ``min_labels``, and ``n_no_consensus`` are tied (majority) or disagree (unanimous).
+
+    Examples
+    --------
+    >>> c = combine_labels([[1, 1, 0], [1, 0, float("nan")]])
+    >>> c.labels.tolist()[0], c.n_no_consensus
+    (1.0, 1)
     """
 
     labels: NDArray[np.float64]
@@ -181,7 +187,15 @@ def coincidence_from_counts(counts: ArrayLike) -> NDArray[np.float64]:
 
 
 class AnnotatorKappa(BaseModel):
-    """One annotator's kappa against the consensus of the other annotators."""
+    """One annotator's kappa against the consensus of the other annotators.
+
+    Examples
+    --------
+    >>> from judge_checker import Estimate
+    >>> k = Estimate(value=0.8, ci_low=0.6, ci_high=0.9, method="m", n=50, ci_level=0.95)
+    >>> AnnotatorKappa(annotator="ann1", kappa=k).kappa.value
+    0.8
+    """
 
     annotator: str
     kappa: Estimate
@@ -199,6 +213,13 @@ class HumanAgreement(BaseModel):
     kappa against each leave-one-out consensus (on the items that annotator labelled), averaged;
     it is present when the judge's verdicts were supplied.
     All intervals are seeded item-level percentile bootstraps over ``n_resamples`` resamples.
+
+    Examples
+    --------
+    >>> m = [[1, 1, 1], [0, 0, 0], [1, 1, 0], [0, 0, 1]] * 5
+    >>> r = human_agreement(m, ["a", "b", "c"], kind="binary", levels=[0, 1], bootstrap=100)
+    >>> r.annotators, r.ceiling_kappa
+    (['a', 'b', 'c'], 'cohen_kappa')
     """
 
     annotators: list[str]

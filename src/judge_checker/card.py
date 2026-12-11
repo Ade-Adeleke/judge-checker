@@ -22,6 +22,11 @@ class GateResult(BaseModel):
 
     ``value`` is ``nan`` (``null`` in JSON) when the gated statistic is undefined, in which
     case the gate fails.
+
+    Examples
+    --------
+    >>> GateResult(name="cohen_kappa >= 0.6", threshold=0.6, value=0.7, passed=True).passed
+    True
     """
 
     name: str
@@ -57,7 +62,7 @@ class JudgeCard(BaseModel):
     schema_version: str = "1"
     judge_checker_version: str
     judge_id: str
-    label_kind: Literal["binary", "ordinal", "nominal"] = "binary"
+    label_kind: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary"
     labels_file: str
     verdicts_file: str
     annotator: str
@@ -79,15 +84,38 @@ class JudgeCard(BaseModel):
 
     @property
     def gates_passed(self) -> bool:
-        """True when there are no gates or every gate passed."""
+        """True when there are no gates or every gate passed.
+
+        Examples
+        --------
+        >>> from judge_checker import validate
+        >>> validate("examples/labels.jsonl", "examples/verdicts.jsonl").gates_passed
+        True
+        """
         return all(g.passed for g in self.gates)
 
     def to_json(self, indent: int | None = 2) -> str:
-        """Render the card as strict JSON (undefined numbers become ``null``)."""
+        """Render the card as strict JSON (undefined numbers become ``null``).
+
+        Examples
+        --------
+        >>> from judge_checker import validate
+        >>> card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+        >>> card.to_json().splitlines()[1]
+        '  "schema_version": "1",'
+        """
         return self.model_dump_json(indent=indent) + "\n"
 
     def to_markdown(self) -> str:
-        """Render the card as a Markdown report."""
+        """Render the card as a Markdown report.
+
+        Examples
+        --------
+        >>> from judge_checker import validate
+        >>> card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+        >>> card.to_markdown().splitlines()[0]
+        '# Judge card: judge'
+        """
         from judge_checker.report.markdown import render_markdown
 
         return render_markdown(self)

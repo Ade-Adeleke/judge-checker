@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - unreleased
+
 ### Added
 
 - Project tooling: `uv`, `ruff`, `mypy --strict`, `pytest` with coverage, pre-commit.
@@ -28,7 +30,6 @@ All notable changes to this project are documented here. The format follows
 - `JudgeCard` (versioned with `schema_version`) and `validate()`; strict JSON and Markdown
   renderings; `docs/judge-card.md`.
 - README now documents the CLI, options, exit codes, a CI snippet and the Python API.
-
 - Ordinal and nominal labels: `load_labels`/`load_verdicts` accept `kind`, `validate(scale=...)`
   and `--scale ordinal|nominal` (with `--levels MIN-MAX` for ordinal scales).
 - Quadratic weighted kappa, unweighted multi-category Cohen's kappa and Krippendorff's alpha
@@ -47,6 +48,13 @@ All notable changes to this project are documented here. The format follows
   seeded bootstrap intervals; Fleiss' kappa is checked against statsmodels and alpha against
   the `krippendorff` package.
 - Seeded three-annotator example dataset (`examples/multi_*.jsonl`).
+- Pairwise (A/B/tie) labels: `--scale pairwise` scores them as three fixed nominal categories
+  (`A`, `B`, `tie`), with a seeded example dataset (`examples/pairwise_*.jsonl`).
+- `judge-checker --version`.
+- `scripts/release_check.py` (build, archive and clean-install checks; `--release` also requires a dated changelog heading) and a CI job for it, a CI
+  gate on `stats/` coverage of at least 90%, end-to-end timing tests at 100,000 items, and a test
+  that every public function has a runnable docstring example. `docs/releasing.md` is the owner's
+  release checklist.
 
 ### Changed
 
@@ -57,3 +65,6 @@ All notable changes to this project are documented here. The format follows
   undefined and left out of the human ceiling; errors and warnings about `--combine` and
   `--min-labels` give advice that fits the options used, and those options on a single-annotator
   file are flagged as having no effect.
+- The package metadata no longer says placeholder (version 0.1.0, Alpha).
+- `.github/workflows/publish.yml` publishes to PyPI (trusted publishing) when a GitHub release
+  is published; it re-runs the release check first.

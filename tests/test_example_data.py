@@ -99,3 +99,25 @@ def test_multi_example_builds_a_three_annotator_card() -> None:
     card = validate(EXAMPLES / "multi_labels.jsonl", EXAMPLES / "multi_verdicts.jsonl")
     assert card.human_agreement is not None
     assert card.human_agreement.annotators == ["ann1", "ann2", "ann3"]
+
+
+def test_pairwise_example_reproducible(tmp_path: Path) -> None:
+    script = load_script()
+    assert script.main(["--kind", "pairwise", "--out", str(tmp_path)]) == 0
+    for name in ("pairwise_labels.jsonl", "pairwise_verdicts.jsonl"):
+        assert (tmp_path / name).read_bytes() == (EXAMPLES / name).read_bytes()
+    rows = [
+        json.loads(line) for line in (EXAMPLES / "pairwise_labels.jsonl").read_text().splitlines()
+    ]
+    assert all("output_b" in r for r in rows)
+    assert any(r["human_label"] is None for r in rows)
+    assert {r["human_label"] for r in rows} >= {"A", "B", "tie"}
+
+
+def test_other_examples_unchanged(tmp_path: Path) -> None:
+    script = load_script()
+    for kind, prefix in (("binary", ""), ("ordinal", "ordinal_"), ("multi", "multi_")):
+        assert script.main(["--kind", kind, "--out", str(tmp_path)]) == 0
+        for stem in ("labels", "verdicts"):
+            name = f"{prefix}{stem}.jsonl"
+            assert (tmp_path / name).read_bytes() == (EXAMPLES / name).read_bytes()

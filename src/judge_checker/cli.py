@@ -9,6 +9,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from judge_checker._version import __version__
 from judge_checker.api import validate
 from judge_checker.errors import InputError
 
@@ -21,8 +22,24 @@ app = typer.Typer(
 _FORMATS = {"json": "card.json", "md": "card.md"}
 
 
+def _show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"judge-checker {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def _main() -> None:
+def _main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_show_version,
+            is_eager=True,
+            help="Show the version and exit.",
+        ),
+    ] = False,
+) -> None:
     """Check whether an LLM judge can be trusted."""
 
 
@@ -46,7 +63,7 @@ def _parse_formats(text: str) -> list[str]:
     return formats
 
 
-_SCALES = ("binary", "ordinal", "nominal")
+_SCALES = ("binary", "ordinal", "nominal", "pairwise")
 _LEVELS = re.compile(r"^\s*(-?\d+)\s*-\s*(-?\d+)\s*$")
 
 
@@ -77,7 +94,7 @@ def validate_command(
         ),
     ] = None,
     scale: Annotated[
-        str, typer.Option("--scale", help="Label scale: binary, ordinal or nominal.")
+        str, typer.Option("--scale", help="Label scale: binary, ordinal, nominal or pairwise.")
     ] = "binary",
     levels: Annotated[
         str | None, typer.Option("--levels", help="Ordinal scale as MIN-MAX, such as 1-5.")
@@ -112,7 +129,7 @@ def validate_command(
     """
     formats = _parse_formats(fmt)
     if scale not in _SCALES:
-        _fail(f"unknown --scale {scale!r}; use binary, ordinal or nominal")
+        _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
     if combine not in ("majority", "unanimous"):
         _fail(f"unknown --combine {combine!r}; use majority or unanimous")
     declared_levels = None if levels is None else _parse_levels(levels, scale)

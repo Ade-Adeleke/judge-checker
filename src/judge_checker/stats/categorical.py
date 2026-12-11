@@ -283,6 +283,13 @@ class CategoricalAgreement(BaseModel):
     ``confusion`` has human levels as rows and judge levels as columns. ``weighted_kappa``
     (quadratic weights) is present for ordinal scales only. ``warnings`` holds plain sentences
     about anything undefined or less trustworthy.
+
+    Examples
+    --------
+    >>> res = categorical_agreement([1, 2, 3, 3, 2, 1], [1, 2, 3, 2, 2, 1], scale="ordinal",
+    ...                             bootstrap=100)
+    >>> res.levels, res.confusion[2]
+    (['1', '2', '3'], [0, 1, 1])
     """
 
     scale: Literal["ordinal", "nominal"]

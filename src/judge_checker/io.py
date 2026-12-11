@@ -113,6 +113,47 @@ def parse_ordinal_label(value: object, *, where: str) -> int | None:
     return int(number)
 
 
+def _label_text(value: object) -> str:
+    """Show a label as JSON would (``true``, not ``True``)."""
+    return str(value).lower() if isinstance(value, bool) else repr(value)
+
+
+PAIRWISE_LABELS: tuple[str, str, str] = ("A", "B", "tie")
+"""The three pairwise labels, in code order (A is 0, B is 1, tie is 2)."""
+
+
+def parse_pairwise_label(value: object, *, where: str) -> str | None:
+    """Normalise a pairwise label to ``"A"``, ``"B"`` or ``"tie"``.
+
+    Text is trimmed and matched case-insensitively. ``None`` and blank strings are missing.
+
+    Raises
+    ------
+    InputError
+        For anything else (numbers, booleans, other words), naming the three allowed labels.
+
+    Examples
+    --------
+    >>> parse_pairwise_label(" b ", where="f line 1")
+    'B'
+    >>> parse_pairwise_label("TIE", where="f line 1")
+    'tie'
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if not text:
+            return None
+        for name in PAIRWISE_LABELS:
+            if text == name.lower():
+                return name
+    raise InputError(
+        f"{where}: label {_label_text(value)} is not on the pairwise scale; expected one of "
+        f"{', '.join(PAIRWISE_LABELS)} (any capitalisation)"
+    )
+
+
 def parse_nominal_label(value: object, *, where: str) -> str | None:
     """Normalise a nominal label (any category) to a trimmed string.
 
@@ -146,7 +187,7 @@ def parse_nominal_label(value: object, *, where: str) -> str | None:
     raise InputError(f"{where}: label {value!r} must be text or a number")
 
 
-_KINDS = ("binary", "ordinal", "nominal")
+_KINDS = ("binary", "ordinal", "nominal", "pairwise")
 
 
 def _check_kind(kind: str) -> None:
@@ -159,6 +200,8 @@ def _parse_label(kind: str, value: object, where: str) -> int | str | None:
         return parse_binary_label(value, where=where)
     if kind == "ordinal":
         return parse_ordinal_label(value, where=where)
+    if kind == "pairwise":
+        return parse_pairwise_label(value, where=where)
     return parse_nominal_label(value, where=where)
 
 
@@ -167,7 +210,11 @@ def _encode(
 ) -> tuple[NDArray[np.float64], list[str]]:
     """Turn parsed labels into the numeric matrix (nominal: codes) and the category list."""
     categories: list[str] = []
-    if kind == "nominal":
+    if kind == "pairwise":
+        categories = list(PAIRWISE_LABELS)
+        code = {name: float(i) for i, name in enumerate(categories)}
+        values = [[np.nan if v is None else code[str(v)] for v in row] for row in parsed]
+    elif kind == "nominal":
         categories = sorted({str(v) for row in parsed for v in row if v is not None})
         code = {name: float(i) for i, name in enumerate(categories)}
         values = [[np.nan if v is None else code[str(v)] for v in row] for row in parsed]
@@ -522,6 +569,8 @@ def category_names(labels: LabelSet, verdicts: list[Verdict]) -> list[str]:
     >>> category_names(ls, [Verdict(item_id="1", label="z", judge_id="j")])
     ['a', 'z']
     """
+    if labels.kind == "pairwise":
+        return list(PAIRWISE_LABELS)
     if labels.kind != "nominal":
         return []
     seen = set(labels.categories)
@@ -580,7 +629,7 @@ def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.floa
         label = _parse_label(labels.kind, by_id[item_id].label, where)
         if label is None:
             raise InputError(f"{where}: label is empty")
-        values.append(codes[str(label)] if labels.kind == "nominal" else float(label))
+        values.append(codes[str(label)] if labels.kind in ("nominal", "pairwise") else float(label))
     return np.array(values, dtype=np.float64)
 
 

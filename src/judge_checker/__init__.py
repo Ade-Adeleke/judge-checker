@@ -1,6 +1,6 @@
 """judge-checker: check whether your LLM judge can be trusted.
 
-Placeholder release. The project is in early development.
+Validate an LLM judge's existing verdicts against human labels and get a judge card.
 """
 
 from judge_checker._version import __version__

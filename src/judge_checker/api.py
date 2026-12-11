@@ -28,7 +28,7 @@ def validate(
     labels: str | os.PathLike[str],
     verdicts: str | os.PathLike[str],
     *,
-    scale: Literal["binary", "ordinal", "nominal"] = "binary",
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary",
     levels: tuple[int, int] | None = None,
     annotator: str | None = None,
     combine: Literal["majority", "unanimous"] = "majority",
@@ -49,8 +49,9 @@ def validate(
         JSONL or CSV files (see :func:`~judge_checker.load_labels` and
         :func:`~judge_checker.load_verdicts`).
     scale
-        ``"binary"`` (pass/fail, default), ``"ordinal"`` (whole-number scores such as 1 to 5)
-        or ``"nominal"`` (unordered categories).
+        ``"binary"`` (pass/fail, default), ``"ordinal"`` (whole-number scores such as 1 to 5),
+        ``"nominal"`` (unordered categories) or ``"pairwise"`` (``A``, ``B`` or ``tie``, scored
+        as three nominal categories).
     levels
         Ordinal only: the scale as ``(min, max)``. Default: the whole numbers from the smallest
         to the largest score seen in the labels and verdicts.
@@ -92,8 +93,8 @@ def validate(
         raise InputError(
             f"fail_under_kappa={fail_under_kappa!r} is not a kappa value; use a number from -1 to 1"
         )
-    if scale not in ("binary", "ordinal", "nominal"):
-        raise InputError(f"unknown scale {scale!r}; use binary, ordinal or nominal")
+    if scale not in ("binary", "ordinal", "nominal", "pairwise"):
+        raise InputError(f"unknown scale {scale!r}; use binary, ordinal, nominal or pairwise")
     if levels is not None:
         if scale != "ordinal":
             raise InputError(f"levels only applies to scale='ordinal', not {scale!r}")
@@ -200,7 +201,7 @@ def validate(
         agreement = categorical_agreement(
             human,
             judge,
-            scale=scale,
+            scale="ordinal" if scale == "ordinal" else "nominal",
             levels=scale_levels,
             names=names,
             ids=ids,
@@ -238,7 +239,7 @@ def validate(
         humans = human_agreement(
             label_set.matrix,
             label_set.annotators,
-            kind=scale,
+            kind="nominal" if scale == "pairwise" else scale,
             levels=human_levels,
             rule=combine,
             min_labels=min_labels,

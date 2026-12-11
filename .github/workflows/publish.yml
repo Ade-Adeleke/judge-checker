@@ -1,0 +1,44 @@
+name: Publish
+
+# Runs only when a GitHub release is published. A push or a tag alone does nothing.
+on:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-extras
+      - name: Release check
+        run: uv run python scripts/release_check.py --release
+      - name: Tag matches package version
+        run: |
+          version="$(uv run python -c 'from judge_checker import __version__; print(__version__)')"
+          test "v${version}" = "${GITHUB_REF_NAME}" || {
+            echo "Release tag ${GITHUB_REF_NAME} does not match package version v${version}" >&2
+            exit 1
+          }
+      - run: uv build --out-dir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
