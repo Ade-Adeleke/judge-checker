@@ -293,7 +293,7 @@ def _infer_levels(
             )
         _check_level_count(float(np.max(seen) - np.min(seen)) + 1)
         return np.arange(np.min(seen), np.max(seen) + 1, dtype=np.float64)
-    unique = np.unique(seen)
+    unique: NDArray[np.float64] = np.asarray(np.unique(seen), dtype=np.float64)
     _check_level_count(unique.size)
     return unique
 
