@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Item(BaseModel):
@@ -46,11 +46,15 @@ class Verdict(BaseModel):
 class Estimate(BaseModel):
     """A point estimate with its confidence interval, method name and sample size.
 
+    An undefined statistic is stored as ``nan`` and survives a JSON round trip.
+
     Examples
     --------
     >>> Estimate(value=0.8, ci_low=0.7, ci_high=0.9, method="wilson", n=100).ci_level
     0.95
     """
+
+    model_config = ConfigDict(ser_json_inf_nan="constants")
 
     value: float
     ci_low: float
