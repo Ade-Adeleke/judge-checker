@@ -128,7 +128,7 @@ def quadratic_weights(levels: ArrayLike) -> NDArray[np.float64]:
     [[0.0, 0.25, 1.0], [0.25, 0.0, 0.25], [1.0, 0.25, 0.0]]
     """
     v = np.asarray(levels, dtype=np.float64)
-    span = float(v.max() - v.min())
+    span = float(np.max(v) - np.min(v))
     if span == 0:
         return np.zeros((v.size, v.size))
     return np.asarray((v[:, None] - v[None, :]) ** 2 / span**2)
@@ -291,8 +291,8 @@ def _infer_levels(
                 f"ordinal value {bad:g} is not a whole number; ordinal labels must be whole "
                 "numbers such as 1 to 5"
             )
-        _check_level_count(seen.max() - seen.min() + 1)
-        return np.arange(seen.min(), seen.max() + 1, dtype=np.float64)
+        _check_level_count(float(np.max(seen) - np.min(seen)) + 1)
+        return np.arange(np.min(seen), np.max(seen) + 1, dtype=np.float64)
     unique = np.unique(seen)
     _check_level_count(unique.size)
     return unique
