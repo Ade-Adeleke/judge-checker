@@ -435,12 +435,15 @@ def _load_long(records: list[tuple[int, dict[str, Any]]], name: str, kind: str) 
     )
 
 
-def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> list[Verdict]:
+def load_verdicts(
+    path: str | os.PathLike[str], *, judge_id: str = "judge", kind: str = "binary"
+) -> list[Verdict]:
     r"""Load verdicts a judge has already produced (no LLM calls).
 
     Required columns are ``id`` and ``judge_label``. Optional columns: ``sample_index``
     (default 0), ``judge_id`` (overrides the argument per row) and ``raw``. Labels are
-    normalised to ``1`` (pass) and ``0`` (fail).
+    normalised to ``1`` (pass) and ``0`` (fail) for ``kind="binary"``, to whole numbers for
+    ``"ordinal"`` and to trimmed text for ``"nominal"``.
 
     Raises
     ------
@@ -455,6 +458,7 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
     >>> [(v.item_id, v.label) for v in load_verdicts(p)]
     [('a', 1), ('b', 0)]
     """
+    _check_kind(kind)
     records = read_records(path)
     name = Path(path).name
     columns = _columns(records)
@@ -467,7 +471,7 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
     for number, record in records:
         where = f"{name} line {number}"
         item_id = _record_id(record, where)
-        label = parse_binary_label(record.get("judge_label"), where=where)
+        label = _parse_label(kind, record.get("judge_label"), where)
         if label is None:
             raise InputError(
                 f"{where}: judge_label is empty; the judge must return a verdict for every "
@@ -502,15 +506,48 @@ def load_verdicts(path: str | os.PathLike[str], *, judge_id: str = "judge") -> l
     return out
 
 
+def category_names(labels: LabelSet, verdicts: list[Verdict]) -> list[str]:
+    """Nominal category names: the human categories, then the judge-only ones (sorted).
+
+    Human codes in ``labels.matrix`` index the start of this list, so they stay valid when the
+    judge uses a category the humans never did. Empty for non-nominal label sets.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> ls = LabelSet(
+    ...     ids=["1"], annotators=["h"], matrix=np.zeros((1, 1)), items=[],
+    ...     kind="nominal", categories=["a"],
+    ... )
+    >>> category_names(ls, [Verdict(item_id="1", label="z", judge_id="j")])
+    ['a', 'z']
+    """
+    if labels.kind != "nominal":
+        return []
+    seen = set(labels.categories)
+    extra = {
+        name
+        for v in verdicts
+        if v.sample_index == 0
+        and (name := parse_nominal_label(v.label, where=f"verdict for id {v.item_id!r}"))
+        is not None
+        and name not in seen
+    }
+    return [*labels.categories, *sorted(extra)]
+
+
 def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.float64]:
     """Return the judge's sample-0 verdict for each labelled item, in ``labels.ids`` order.
 
-    Verdicts with ``sample_index`` other than 0 are ignored.
+    Verdicts with ``sample_index`` other than 0 are ignored. Binary verdicts become ``1.0`` and
+    ``0.0``, ordinal verdicts the whole numbers, nominal verdicts codes into
+    :func:`category_names`.
 
     Raises
     ------
     InputError
-        If a labelled id has no verdict, or a verdict id is not among the labelled ids.
+        If a labelled id has no verdict, a verdict id is not among the labelled ids, or a
+        verdict label is not valid for the label kind.
 
     Examples
     --------
@@ -536,12 +573,14 @@ def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.floa
             "; ".join(problems) + ". Check that the labels and verdicts files come from the "
             "same item set and that ids were not changed"
         )
+    codes = {name: float(i) for i, name in enumerate(category_names(labels, verdicts))}
     values: list[float] = []
     for item_id in labels.ids:
-        label = parse_binary_label(by_id[item_id].label, where=f"verdict for id {item_id!r}")
+        where = f"verdict for id {item_id!r}"
+        label = _parse_label(labels.kind, by_id[item_id].label, where)
         if label is None:
-            raise InputError(f"verdict for id {item_id!r}: label is empty")
-        values.append(float(label))
+            raise InputError(f"{where}: label is empty")
+        values.append(codes[str(label)] if labels.kind == "nominal" else float(label))
     return np.array(values, dtype=np.float64)
 
 
