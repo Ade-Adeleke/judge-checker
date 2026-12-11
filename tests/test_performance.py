@@ -1,4 +1,8 @@
-"""End-to-end timing at 100k items (file loading included). Bounds are deliberately generous."""
+"""End-to-end timing at 100k items (file loading included).
+
+Times are CPU seconds (``time.process_time``), so a busy machine does not fail them, and the
+bound is generous: it only catches order-of-magnitude slowdowns.
+"""
 
 import json
 import time
@@ -9,7 +13,7 @@ import numpy as np
 from judge_checker import validate
 
 N = 100_000
-BUDGET_SECONDS = 30.0  # normal runs take 3-4 s; this only catches order-of-magnitude slowdowns
+BUDGET_SECONDS = 30.0  # normal runs take 3-4 CPU seconds
 
 
 def write_files(
@@ -39,9 +43,9 @@ def test_binary_100k_with_bootstrap_is_seconds(tmp_path: Path) -> None:
     truth = rng.random(N) < 0.6
     judge = np.where(rng.random(N) < 0.85, truth, ~truth)
     labels, verdicts = write_files(tmp_path, truth[:, None], judge, ["fail", "pass"])
-    start = time.perf_counter()
+    start = time.process_time()
     card = validate(labels, verdicts, bootstrap=1000)
-    assert time.perf_counter() - start < BUDGET_SECONDS
+    assert time.process_time() - start < BUDGET_SECONDS
     assert card.agreement.cohen_kappa.value > 0.5  # type: ignore[union-attr]
 
 
@@ -50,9 +54,9 @@ def test_ordinal_100k_is_seconds(tmp_path: Path) -> None:
     truth = rng.integers(1, 6, size=N)
     judge = np.clip(truth + rng.integers(-1, 2, size=N), 1, 5)
     labels, verdicts = write_files(tmp_path, truth[:, None], judge)
-    start = time.perf_counter()
+    start = time.process_time()
     card = validate(labels, verdicts, scale="ordinal")
-    assert time.perf_counter() - start < BUDGET_SECONDS
+    assert time.process_time() - start < BUDGET_SECONDS
     assert card.agreement.weighted_kappa.value > 0.5  # type: ignore[union-attr]
 
 
@@ -62,8 +66,8 @@ def test_multi_annotator_100k_is_seconds(tmp_path: Path) -> None:
     human = np.where(rng.random((N, 3)) < 0.9, truth[:, None], ~truth[:, None])
     judge = np.where(rng.random(N) < 0.85, truth, ~truth)
     labels, verdicts = write_files(tmp_path, human, judge, ["fail", "pass"])
-    start = time.perf_counter()
+    start = time.process_time()
     card = validate(labels, verdicts)
-    assert time.perf_counter() - start < BUDGET_SECONDS
+    assert time.process_time() - start < BUDGET_SECONDS
     assert card.human_agreement is not None
     assert card.human_agreement.fleiss_kappa.value > 0.5
