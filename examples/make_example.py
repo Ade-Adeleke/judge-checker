@@ -3,7 +3,8 @@
 All data is synthetic: placeholder text, with human labels and judge verdicts drawn from a
 seeded random process. No external data or real model output is involved.
 
-Usage: ``python examples/make_example.py [--kind binary|ordinal] [--n 200] [--seed 0] [--out DIR]``
+Usage: ``python examples/make_example.py [--kind binary|ordinal|multi] [--n 200] [--seed 0]
+[--out DIR]``
 """
 
 from __future__ import annotations
@@ -83,20 +84,60 @@ def generate_ordinal(
     return labels, verdicts
 
 
+def generate_multi(
+    n: int = 200,
+    seed: int = 0,
+    annotators: int = 3,
+    annotator_accuracy: float = 0.9,
+    judge_accuracy: float = 0.85,
+    missing_rate: float = 0.05,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return ``(label_rows, verdict_rows)`` with several annotators per item.
+
+    Each of ``annotators`` annotators reports a hidden pass/fail truth correctly with
+    probability ``annotator_accuracy`` (independently), and misses an item with probability
+    ``missing_rate``; the columns are ``human_label_ann1``, ``human_label_ann2``, and so on.
+    The judge is right with probability ``judge_accuracy``. With an even number of annotators
+    some items tie.
+    """
+    rng = np.random.default_rng(seed)
+    truth = rng.random(n) < 0.6
+    correct = rng.random((n, annotators)) < annotator_accuracy
+    said = np.where(correct, truth[:, None], ~truth[:, None])
+    missing = rng.random((n, annotators)) < missing_rate
+    judge = np.where(rng.random(n) < judge_accuracy, truth, ~truth)
+    labels: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    for i in range(n):
+        item_id = f"item-{i + 1:03d}"
+        row: dict[str, Any] = {
+            "id": item_id,
+            "input": f"Synthetic question {i + 1}?",
+            "output": f"Synthetic response {i + 1}.",
+        }
+        for a in range(annotators):
+            row[f"human_label_ann{a + 1}"] = (
+                None if missing[i, a] else ("pass" if said[i, a] else "fail")
+            )
+        labels.append(row)
+        verdicts.append({"id": item_id, "judge_label": "pass" if judge[i] else "fail"})
+    return labels, verdicts
+
+
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write the example files (binary, or ordinal with ``--kind ordinal``) to ``--out``."""
+    """Write the example files (``--kind`` binary, ordinal or multi) to ``--out``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--kind", choices=["binary", "ordinal"], default="binary")
+    parser.add_argument("--kind", choices=["binary", "ordinal", "multi"], default="binary")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
-    prefix = "" if args.kind == "binary" else "ordinal_"
-    make = generate if args.kind == "binary" else generate_ordinal
+    prefix = "" if args.kind == "binary" else f"{args.kind}_"
+    make = {"binary": generate, "ordinal": generate_ordinal, "multi": generate_multi}[args.kind]
     labels, verdicts = make(n=args.n, seed=args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
     _write(args.out / f"{prefix}labels.jsonl", labels)
