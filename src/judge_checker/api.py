@@ -39,7 +39,8 @@ def validate(
         Which annotator's labels to compare with. Required when the labels file has several
         annotators (combining them by majority vote comes in a later release).
     judge_id
-        Name for the judge; defaults to the verdicts' ``judge_id`` column, else ``"judge"``.
+        Which judge to validate when the verdicts file has a ``judge_id`` column with several
+        judges; if there is no such column it just names the judge (default ``"judge"``).
     ci, bootstrap, seed
         Confidence level, number of bootstrap resamples (0 for analytic intervals) and seed;
         see :func:`~judge_checker.binary_agreement`.
@@ -63,21 +64,31 @@ def validate(
             f"fail_under_kappa={fail_under_kappa!r} is not a kappa value; use a number from -1 to 1"
         )
     label_set = load_labels(labels)
-    verdict_list = load_verdicts(verdicts, judge_id=judge_id or "judge")
+    all_verdicts = load_verdicts(verdicts)
+    judges = sorted({v.judge_id for v in all_verdicts})
     if judge_id is None:
-        judges = sorted({v.judge_id for v in verdict_list})
         if len(judges) > 1:
             raise InputError(
-                f"{Path(verdicts).name} names several judges ({', '.join(judges)}); validate one "
-                "judge at a time, or pass judge_id= to treat them all as one"
+                f"{Path(verdicts).name} has verdicts from several judges ({', '.join(judges)}); "
+                "choose one with judge_id= (command line: --judge-id)"
             )
         judge_id = judges[0]
+        verdict_list = all_verdicts
+    elif judge_id in judges:
+        verdict_list = [v for v in all_verdicts if v.judge_id == judge_id]
+    elif judges == ["judge"]:  # no judge_id column: the argument just names the judge
+        verdict_list = all_verdicts
+    else:
+        raise InputError(
+            f"judge {judge_id!r} not found in {Path(verdicts).name}; available: {', '.join(judges)}"
+        )
 
     if annotator is None:
         if len(label_set.annotators) > 1:
             raise InputError(
                 f"{Path(labels).name} has {len(label_set.annotators)} annotators "
-                f"({', '.join(label_set.annotators)}); pass annotator= to choose one"
+                f"({', '.join(label_set.annotators)}); choose one with annotator= "
+                "(command line: --annotator)"
             )
         column = 0
     elif annotator in label_set.annotators:
@@ -97,7 +108,7 @@ def validate(
         kappa = agreement.cohen_kappa.value
         gates.append(
             GateResult(
-                name=f"cohen_kappa >= {fail_under_kappa:g}",
+                name=f"cohen_kappa >= {fail_under_kappa!r}",
                 threshold=fail_under_kappa,
                 value=kappa,
                 passed=not math.isnan(kappa) and kappa >= fail_under_kappa - _GATE_TOLERANCE,

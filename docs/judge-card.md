@@ -15,7 +15,7 @@ meaning changes. Adding a field does not change it.
 |---|---|
 | `schema_version` | See above. |
 | `judge_checker_version` | Package version that wrote the card. |
-| `judge_id` | Name of the judge (`--judge-id`, the verdicts' `judge_id` column, or `judge`). |
+| `judge_id` | The judge validated: `--judge-id` (selects rows when the verdicts file names several judges), the verdicts' `judge_id` column, or `judge`. |
 | `label_kind` | `binary`. |
 | `labels_file`, `verdicts_file` | File base names only. |
 | `annotator` | Whose human labels were compared with the judge. |
@@ -39,5 +39,6 @@ undefined kappa fails.
 - sensitivity = P(judge pass | human pass); specificity = P(judge fail | human fail)
 - false-pass rate = P(judge pass | human fail); false-fail rate = P(judge fail | human pass)
 - Percent agreement is not chance-corrected; prefer Cohen's kappa.
-- Cohen's kappa is exactly 0 when either rater used a single class; its interval is then
-  undefined.
+- Cohen's kappa is exactly 0 when only one rater used a single class (its interval is then
+  undefined). When humans and judge both used the same single class, kappa itself is undefined
+  (`null`).

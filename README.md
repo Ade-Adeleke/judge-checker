@@ -57,9 +57,9 @@ synthetic dataset (regenerate it with `python examples/make_example.py`).
 | `--out DIR` | Write `card.json` and/or `card.md` into `DIR` (created if needed). Without it the card is printed. |
 | `--format md,json` | Which formats to produce (default `md`). Several formats need `--out`. |
 | `--ci 0.95` | Confidence level. |
-| `--bootstrap N --seed S` | Seeded bootstrap over items (`N` of at least 100) instead of analytic intervals. |
+| `--bootstrap N --seed S` | Seeded bootstrap over items (`N` from 100 to 1,000,000; `S` of 0 or more) instead of analytic intervals. |
 | `--annotator NAME` | Which annotator to compare with, when the labels file has several. |
-| `--judge-id NAME` | Name for the judge in the card. |
+| `--judge-id NAME` | Which judge to validate when the verdicts file has a `judge_id` column with several judges; otherwise just a name for the judge. |
 | `--fail-under-kappa X` | Exit with code 1 if Cohen's kappa is below `X` (or cannot be computed). |
 
 Exit codes: `0` ok, `1` a gate failed (the card is still written), `2` bad input or usage.

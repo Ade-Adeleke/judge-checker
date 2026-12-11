@@ -163,3 +163,42 @@ def test_out_that_is_a_file_exits_2(tmp_path: Path) -> None:
 def test_help_lists_validate() -> None:
     r = runner.invoke(app, ["--help"])
     assert r.exit_code == 0 and "validate" in r.stdout
+
+
+def test_unexpected_error_exits_2_not_1(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import judge_checker.cli as cli
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "validate", boom)
+    r = run("--labels", LABELS, "--verdicts", VERDICTS)
+    assert r.exit_code == 2
+    assert "RuntimeError" in r.stderr and "boom" in r.stderr
+
+
+def test_lone_surrogate_in_verdicts_exits_2(tmp_path: Path) -> None:
+    rows = [json.loads(line) for line in Path(VERDICTS).read_text().splitlines()]
+    v = tmp_path / "v.jsonl"
+    v.write_text(
+        "".join(json.dumps({**r, "judge_id": "\ud800"}) + "\n" for r in rows), encoding="utf-8"
+    )
+    for extra in (["--format", "json"], ["--out", str(tmp_path / "o"), "--format", "md"]):
+        r = run("--labels", LABELS, "--verdicts", str(v), *extra)
+        assert r.exit_code == 2, (extra, r.stderr)
+
+
+def test_multi_judge_flow(tmp_path: Path) -> None:
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "id,human_label\n" + "".join(f"i{k},{'pass' if k < 4 else 'fail'}\n" for k in range(8))
+    )
+    v = tmp_path / "v.csv"
+    v.write_text(
+        "id,judge_label,judge_id\n"
+        + "".join(f"i{k},{'pass' if k < 4 else 'fail'},A\ni{k},pass,B\n" for k in range(8))
+    )
+    assert run("--labels", str(labels), "--verdicts", str(v)).exit_code == 2
+    r = run("--labels", str(labels), "--verdicts", str(v), "--judge-id", "A")
+    assert r.exit_code == 0, r.stderr
+    assert r.stdout.startswith("# Judge card: A")

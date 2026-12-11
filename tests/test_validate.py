@@ -177,3 +177,43 @@ def test_input_errors_pass_through(tmp_path: Path) -> None:
     bad.write_text('{"id": "a", "human_label": "pass"}\n{"id": "b", "human_label": "yes"}\n')
     with pytest.raises(InputError, match=r"labels\.jsonl line 2: label 'yes'"):
         validate(bad, VERDICTS)
+
+
+def multi_judge_files(tmp_path: Path) -> tuple[Path, Path]:
+    labels, _ = write_files(tmp_path, 3, 1, 1, 3)
+    rows = []
+    for k in range(8):
+        human_pass = k < 4
+        rows.append((f"i{k}", "A", "pass" if human_pass else "fail"))  # judge A is perfect
+        rows.append((f"i{k}", "B", "pass"))  # judge B always passes
+    v = tmp_path / "multi.csv"
+    v.write_text("id,judge_label,judge_id\n" + "".join(f"{i},{lab},{j}\n" for i, j, lab in rows))
+    return labels, v
+
+
+def test_multi_judge_file_requires_choice(tmp_path: Path) -> None:
+    labels, verdicts = multi_judge_files(tmp_path)
+    with pytest.raises(InputError, match=r"A.*B") as exc:
+        validate(labels, verdicts)
+    assert "judge" in str(exc.value).lower()
+
+
+def test_judge_id_selects_that_judges_rows(tmp_path: Path) -> None:
+    labels, verdicts = multi_judge_files(tmp_path)
+    a = validate(labels, verdicts, judge_id="A")
+    b = validate(labels, verdicts, judge_id="B")
+    assert a.judge_id == "A" and a.agreement.cohen_kappa.value == 1.0
+    assert b.judge_id == "B" and b.agreement.specificity.value == 0.0
+
+
+def test_unknown_judge_id_lists_available(tmp_path: Path) -> None:
+    labels, verdicts = multi_judge_files(tmp_path)
+    with pytest.raises(InputError, match=r"'Z'.*A.*B"):
+        validate(labels, verdicts, judge_id="Z")
+
+
+def test_gate_name_keeps_full_threshold_precision(tmp_path: Path) -> None:
+    labels, verdicts = write_files(tmp_path, 40, 10, 20, 30)
+    card = validate(labels, verdicts, fail_under_kappa=0.4000001)
+    assert card.gates[0].name == "cohen_kappa >= 0.4000001"
+    assert not card.gates[0].passed

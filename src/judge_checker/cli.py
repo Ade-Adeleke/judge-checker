@@ -99,6 +99,8 @@ def validate_command(
                 raise InputError(f"cannot write to --out {out}: {exc.strerror or exc}") from exc
     except InputError as exc:
         _fail(str(exc))
+    except Exception as exc:  # exit code 1 is reserved for failed gates
+        _fail(f"unexpected {type(exc).__name__}: {exc}")
     for gate in card.gates:
         if not gate.passed:
             observed = "undefined" if math.isnan(gate.value) else f"{gate.value:.3f}"
