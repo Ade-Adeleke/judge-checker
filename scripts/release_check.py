@@ -11,7 +11,7 @@ Checks, in order (the first failure stops the run with a non-zero exit and the r
 3. The wheel has ``py.typed``; neither archive contains private files, ``.env`` files or ``dist/``.
 4. A clean virtual environment installs the wheel, and ``judge-checker --version`` prints the
    version.
-5. ``judge-checker validate`` runs on copies of the bundled examples (binary, ordinal,
+5. ``judge-checker validate`` runs on the files ``judge-checker example`` writes (binary, ordinal,
    pairwise and several annotators) and prints a judge card.
 
 Only the standard library is used here; ``uv`` must be on the PATH.
@@ -20,7 +20,6 @@ Only the standard library is used here; ``uv`` must be on the PATH.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -122,6 +121,13 @@ def check_archives(wheel: Path, sdist: Path, root: Path | None = None) -> None:
         )
         if missing:
             raise ReleaseCheckError(f"{wheel.name} is missing modules: {', '.join(missing)}")
+        examples = sorted(path.name for path in (root / "examples").glob("*.jsonl"))
+        absent = [n for n in examples if f"judge_checker/_examples/{n}" not in wheel_names]
+        if absent:
+            raise ReleaseCheckError(
+                f"{wheel.name} is missing judge_checker/_examples/{absent[0]} (and "
+                f"{len(absent) - 1} more); check [tool.hatch.build.targets.wheel.force-include]"
+            )
 
 
 def _run(command: list[str], *, cwd: Path | None = None) -> str:
@@ -143,7 +149,7 @@ def build(root: Path, out: Path) -> tuple[Path, Path]:
 
 
 def smoke_test(wheel: Path, version: str, root: Path, work: Path) -> None:
-    """Install the wheel into a clean venv and run the CLI on copies of the examples."""
+    """Install the wheel into a clean venv and run the CLI on the files ``example`` writes."""
     venv = work / "venv"
     _run(["uv", "venv", str(venv)])
     bin_dir = venv / ("Scripts" if sys.platform == "win32" else "bin")
@@ -154,10 +160,11 @@ def smoke_test(wheel: Path, version: str, root: Path, work: Path) -> None:
     if shown != f"judge-checker {version}":
         raise ReleaseCheckError(f"--version printed {shown!r}, expected 'judge-checker {version}'")
     data = work / "examples"
-    data.mkdir()
+    written = _run([str(cli), "example", "--out", str(data)])
+    if "judge-checker validate" not in written or not (data / "labels.jsonl").is_file():
+        raise ReleaseCheckError(f"judge-checker example did not write the files:\n{written}")
+    print("  ok: judge-checker example writes the bundled files")
     for name, extra, labels, verdicts in EXAMPLE_RUNS:
-        for file in (labels, verdicts):
-            shutil.copy(root / "examples" / file, data / file)
         out = _run(
             [
                 str(cli),

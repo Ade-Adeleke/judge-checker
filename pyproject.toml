@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "judge-checker"
-version = "0.1.0"
+version = "0.1.1"
 description = "Check whether your LLM judge can be trusted, and correct the scores it produces."
 readme = "README.md"
 license = "Apache-2.0"
@@ -15,6 +15,11 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
@@ -47,10 +52,24 @@ dev = [
 judge-checker = "judge_checker.cli:app"
 
 [project.urls]
+Homepage = "https://judge-checker.dev"
+Documentation = "https://github.com/Ade-Adeleke/judge-checker/tree/main/docs"
+Changelog = "https://github.com/Ade-Adeleke/judge-checker/blob/main/CHANGELOG.md"
 Repository = "https://github.com/Ade-Adeleke/judge-checker"
+Issues = "https://github.com/Ade-Adeleke/judge-checker/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/judge_checker"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"examples/labels.jsonl" = "judge_checker/_examples/labels.jsonl"
+"examples/verdicts.jsonl" = "judge_checker/_examples/verdicts.jsonl"
+"examples/ordinal_labels.jsonl" = "judge_checker/_examples/ordinal_labels.jsonl"
+"examples/ordinal_verdicts.jsonl" = "judge_checker/_examples/ordinal_verdicts.jsonl"
+"examples/pairwise_labels.jsonl" = "judge_checker/_examples/pairwise_labels.jsonl"
+"examples/pairwise_verdicts.jsonl" = "judge_checker/_examples/pairwise_verdicts.jsonl"
+"examples/multi_labels.jsonl" = "judge_checker/_examples/multi_labels.jsonl"
+"examples/multi_verdicts.jsonl" = "judge_checker/_examples/multi_verdicts.jsonl"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/CLAUDE.md", "/docs/superpowers", "/.superpowers", "/dist"]

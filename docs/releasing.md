@@ -8,7 +8,7 @@ tests the result.
 
 1. Merge the release pull request into `main` and let CI pass (lint, types, tests on Python 3.10
    to 3.13, the `stats/` coverage gate, and the `release-check` job).
-2. In `CHANGELOG.md`, change `## [0.1.0] - unreleased` to the release date and commit it.
+2. In `CHANGELOG.md`, change `## [<version>] - unreleased` to the release date and commit it.
 3. On a clean checkout of `main`, run the release check with `--release`:
 
    ```bash
@@ -30,19 +30,20 @@ Publishing uses PyPI trusted publishing, so no API token is stored anywhere.
 
 - On PyPI, open the `judge-checker` project, then Publishing, and add a trusted publisher:
   owner `Ade-Adeleke`, repository `judge-checker`, workflow `publish.yml`, environment `pypi`.
-- On GitHub, open Settings, then Environments, and create an environment named `pypi`. Add
-  yourself as a required reviewer so every publish waits for your approval.
+- On GitHub, open Settings, then Environments, and create an environment named `pypi`. Required
+  reviewers need a paid plan for a private repository; without them, publishing a release
+  uploads straight away, so only publish a release when you mean to.
 
 ## Tagging and publishing
 
-4. Tag the release commit `v0.1.0` and push the tag.
-5. On GitHub, create a release from the tag `v0.1.0` and publish it. That starts the
+4. Tag the release commit `v<version>` (for example `v0.1.1`) and push the tag.
+5. On GitHub, create a release from that tag and publish it. That starts the
    `Publish` workflow (`.github/workflows/publish.yml`). It re-runs
    `scripts/release_check.py --release`, checks the tag matches the package version, builds the
-   wheel and sdist, and then waits for you to approve the `pypi` environment. Approve it to
-   upload. Nothing is uploaded by a push or a tag alone.
-6. PyPI keeps the 0.0.1 placeholder alongside 0.1.0 (a release cannot be replaced; it can be
-   yanked). Install 0.1.0 from PyPI in a new virtual environment and run
+   wheel and sdist, and uploads them to PyPI. If the `pypi` environment has required reviewers,
+   it waits for one to approve first. Nothing is uploaded by a push or a tag alone.
+6. A published version cannot be replaced; it can be yanked. Install the new version from PyPI
+   in a new virtual environment and run
    `judge-checker --version` and the quick start from the README.
 
 ## Notes
