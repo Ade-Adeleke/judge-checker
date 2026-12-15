@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - unreleased
+
+### Added
+
+- `judge-checker example` writes the synthetic example files (binary, ordinal, pairwise and
+  three-annotator) to `./examples`, so the README quick start works after a plain
+  `pip install`. The files now ship in the wheel.
+- The release check verifies the wheel holds the example files and runs `judge-checker example`
+  in the clean install.
+
+### Changed
+
+- PyPI metadata: homepage, documentation, changelog and issue links, the supported Python
+  versions (3.10 to 3.13) and the `Typing :: Typed` classifier.
+- `docs/releasing.md` no longer says the `pypi` environment needs approval: GitHub does not
+  offer required reviewers on this plan, so publishing a release uploads straight away.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

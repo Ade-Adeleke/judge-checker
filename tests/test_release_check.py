@@ -158,3 +158,24 @@ def test_release_mode_rejects_an_unreleased_heading(tmp_path: Path) -> None:
         script.check_versions(draft, release=True)
     dated = fake_root(tmp_path / "t", "0.1.0", "0.1.0", "## [0.1.0] - 2027-01-05\n")
     assert script.check_versions(dated, release=True) == "0.1.0"
+
+
+def test_wheel_must_hold_the_example_files(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path / "root", "0.1.0", "0.1.0", "## [0.1.0] - x\n")
+    (root / "examples").mkdir()
+    (root / "examples/labels.jsonl").write_text("")
+    wheel, sdist = tmp_path / "w.whl", tmp_path / "s.tar.gz"
+    make_sdist(sdist, ["x/a"])
+    make_wheel(wheel, ["judge_checker/py.typed", "judge_checker/_version.py"])
+    with pytest.raises(script.ReleaseCheckError, match=r"_examples/labels\.jsonl"):
+        script.check_archives(wheel, sdist, root)
+    make_wheel(
+        wheel,
+        [
+            "judge_checker/py.typed",
+            "judge_checker/_version.py",
+            "judge_checker/_examples/labels.jsonl",
+        ],
+    )
+    script.check_archives(wheel, sdist, root)

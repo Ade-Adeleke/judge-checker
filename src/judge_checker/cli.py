@@ -9,6 +9,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from judge_checker._example_data import EXAMPLE_FILES, example_source
 from judge_checker._version import __version__
 from judge_checker.api import validate
 from judge_checker.errors import InputError
@@ -74,6 +75,33 @@ def _parse_levels(text: str, scale: str) -> tuple[int, int]:
     if match is None or int(match[1]) >= int(match[2]):
         _fail(f"--levels {text!r} is not a scale; use MIN-MAX with MIN below MAX, such as 1-5")
     return int(match[1]), int(match[2])
+
+
+@app.command("example")
+def example_command(
+    out: Annotated[
+        Path, typer.Option("--out", help="Folder to write the example files to.")
+    ] = Path("examples"),
+    force: Annotated[bool, typer.Option("--force", help="Overwrite files that exist.")] = False,
+) -> None:
+    """Write the synthetic example labels and verdicts, so you can try ``validate``."""
+    if out.exists() and not out.is_dir():
+        _fail(f"{out} is a file; give --out a folder, for example --out examples.")
+    taken = [name for name in EXAMPLE_FILES if (out / name).exists()]
+    if taken and not force:
+        _fail(
+            f"{', '.join(taken)} already exist in {out}; use --force to overwrite them "
+            "or choose another folder with --out."
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    source = example_source()
+    for name in EXAMPLE_FILES:
+        (out / name).write_bytes((source / name).read_bytes())
+        typer.echo(f"wrote {out / name}")
+    typer.echo(
+        f"Try: judge-checker validate --labels {out / 'labels.jsonl'} "
+        f"--verdicts {out / 'verdicts.jsonl'}"
+    )
 
 
 @app.command("validate")

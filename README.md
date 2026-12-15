@@ -5,8 +5,7 @@
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
 > **Status: v0.1 is released.** Install it with `pip install judge-checker`. You can validate a
-> judge you have already run against
-> human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
+> judge you have already run against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several: `judge-checker validate` writes a judge card (JSON and
 > Markdown). Running judges, corrected pass rates and bias probes are planned.
 
@@ -15,8 +14,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 You have human labels and verdicts your judge already produced (no LLM calls needed).
 
 ```bash
-git clone https://github.com/Ade-Adeleke/judge-checker && cd judge-checker
-pip install -e .
+pip install judge-checker
+judge-checker example          # writes the synthetic example files to ./examples
 judge-checker validate --labels examples/labels.jsonl --verdicts examples/verdicts.jsonl
 ```
 
@@ -49,8 +48,10 @@ This prints a Markdown judge card (excerpt):
 | Human fail | 18 | 72 |
 ```
 
-The full card also lists warnings and the method behind every number. `examples/` holds a
-synthetic dataset (regenerate it with `python examples/make_example.py`).
+The full card also lists warnings and the method behind every number. `judge-checker example`
+writes a synthetic dataset to `./examples` (`--out DIR` picks another folder, `--force`
+overwrites existing files). From a source checkout, regenerate it with
+`python examples/make_example.py`.
 
 ### Ordinal and nominal scales
 
