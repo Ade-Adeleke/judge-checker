@@ -143,3 +143,12 @@ def test_bootstrap_counts_dropped_draws() -> None:
     )
     assert dropped > 0
     assert math.isfinite(low) and math.isfinite(high)
+
+
+@pytest.mark.parametrize(
+    ("p", "q0", "q1"), [(1.0, 0.65, 0.7), (0.0, 0.65, 0.7), (1.0, 0.7, 0.3 + 0.05)]
+)
+def test_eq8_both_endpoints_stay_in_the_unit_interval(p: float, q0: float, q1: float) -> None:
+    # A weak judge and an extreme test rate push the raw estimate far outside [0, 1].
+    low, high = adjusted_wald_interval(p, 500, q0, 40, q1, 40)
+    assert 0.0 <= low <= high <= 1.0

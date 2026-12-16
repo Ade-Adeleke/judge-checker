@@ -171,7 +171,7 @@ def adjusted_wald_interval(
     )
     half = z * math.sqrt(variance) / j
     centre = theta + shift
-    return max(0.0, centre - half), min(1.0, centre + half)
+    return min(1.0, max(0.0, centre - half)), min(1.0, max(0.0, centre + half))
 
 
 def bootstrap_corrected(
