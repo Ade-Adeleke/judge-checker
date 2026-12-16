@@ -82,7 +82,7 @@ def test_overlap_between_test_and_calibration_ids_warns(tmp_path: Path) -> None:
     rows = [json.loads(line) for line in make_test_file(tmp_path, 10, 20).read_text().splitlines()]
     rows[0]["id"] = "item-0001"
     result = correct_pass_rate(labels, verdicts, write(tmp_path / "t2.jsonl", rows))
-    assert any("also appear" in w for w in result.warnings)
+    assert any("also calibration items" in w and "independent" in w for w in result.warnings)
 
 
 def test_several_judges_in_the_test_file_need_judge_id(tmp_path: Path) -> None:
@@ -156,3 +156,44 @@ def test_bundled_example_correction_beats_the_raw_rate() -> None:
     assert abs(result.corrected.value - true_rate) < abs(result.raw_pass_rate.value - true_rate)
     assert result.corrected.ci_low <= true_rate <= result.corrected.ci_high
     assert not math.isnan(result.youden_j) and result.reliable
+
+
+def with_judge(path: Path, judge: str) -> Path:
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    for row in rows:
+        row["judge_id"] = judge
+    return write(path, rows)
+
+
+def test_a_test_file_from_a_different_judge_is_an_error(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    with_judge(verdicts, "A")
+    other = with_judge(make_test_file(tmp_path), "B")
+    with pytest.raises(InputError, match=r"judge 'A'.*same judge|same judge.*judge 'A'"):
+        correct_pass_rate(labels, verdicts, other)
+
+
+def test_the_same_judge_in_both_files_is_accepted(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    with_judge(verdicts, "A")
+    same = with_judge(make_test_file(tmp_path), "A")
+    assert correct_pass_rate(labels, verdicts, same).n_test == 2000
+
+
+def test_a_test_file_without_judge_ids_is_accepted_for_a_named_judge(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    with_judge(verdicts, "A")
+    assert correct_pass_rate(labels, verdicts, make_test_file(tmp_path)).n_test == 2000
+
+
+def test_test_file_with_several_judges_uses_the_calibration_judge(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    with_judge(verdicts, "A")
+    rows = []
+    for judge, passes in (("A", 10), ("B", 15)):
+        for i in range(20):
+            rows.append(
+                {"id": f"t-{i}", "judge_id": judge, "judge_label": "pass" if i < passes else "fail"}
+            )
+    result = correct_pass_rate(labels, verdicts, write(tmp_path / "t.jsonl", rows))
+    assert result.raw_pass_rate.value == pytest.approx(0.5)

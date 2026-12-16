@@ -132,3 +132,17 @@ def test_labels_needed_delegates_to_label_budget() -> None:
     )
     assert r.labels_needed(0.05) == expected
     assert expected.attainable is True
+
+
+def test_labels_needed_without_a_test_set_says_so() -> None:
+    b = corrected_pass_rate(90, 10, 20, 80).labels_needed(0.05)
+    assert b.attainable is False
+    assert b.extra_total == 0
+    assert "test set" in b.note
+
+
+def test_bootstrap_drops_are_reported() -> None:
+    r = corrected_pass_rate(1, 0, 0, 1, 1, 2, bootstrap=500)
+    assert any("bootstrap draws" in w for w in r.warnings)
+    clean = corrected_pass_rate(**SEPARATE, bootstrap=500)
+    assert not any("bootstrap draws" in w for w in clean.warnings)

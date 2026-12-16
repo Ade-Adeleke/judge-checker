@@ -58,9 +58,10 @@ result reports that rate with a Wilson interval and says so; it is not a correct
 
 ## Label budget
 
-`result.labels_needed(h)` returns how many more human-pass and human-fail items give an
-interval half-width of at most `h`. This derivation is the project's own (the paper gives the
-optimal split only for sensitivity and specificity near 1, its Prop. 5.2, and no budget).
+`result.labels_needed(h)` returns how many more human-pass and human-fail items bring the
+half-width of the reported interval to at most `h`. This derivation is the project's own (the
+paper gives the optimal split only for sensitivity and specificity near 1, its Prop. 5.2, and
+no budget).
 
 Write `A = (1-theta)^2 q0 (1-q0)`, `B = theta^2 q1 (1-q1)`, `J = q0 + q1 - 1`. A half-width `h`
 needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
@@ -70,8 +71,13 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
 - Otherwise the cheapest total is split `m0 : m1 = sqrt(A) : sqrt(B)`, giving
   `m0 = sqrt(A)(sqrt(A)+sqrt(B))/T` and `m1 = sqrt(B)(sqrt(A)+sqrt(B))/T`, rounded up. A class
   that already has more labels than this is held fixed and the other is solved on its own.
-- If the measured sensitivity and specificity are exactly 1 (or 0), both variance terms are
-  zero and the budget cannot be computed from them.
+- That closed form plans with the unadjusted variance, but the interval a result reports is the
+  slightly wider adjusted one (Eq. 8). So the closed form is only the starting point: labels are
+  then added one at a time, to the class contributing more variance, until the reported
+  interval's half-width is at most `h`. This also covers sensitivity or specificity measured as
+  exactly 1 or 0, where the unadjusted variance is zero but the adjusted one is not.
+- With no separate test set there is nothing to correct and no budget; `attainable` is false
+  and the note says to give a separate test set.
 
 ## How it was checked
 
@@ -85,6 +91,13 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
   pass rate. Coverage ranged from 94.1% to 96.6% (mean 95.4%); the test requires every setting
   to land between 93% and 97%. The simulated formula is written separately in the test and
   checked against the library function.
+- **Edges of the range.** Five further settings with J as low as 0.3 or sensitivity and
+  specificity near 1 were also simulated: coverage was 97.4% (true rate 0.3, q0 = q1 = 0.65,
+  5000 test items, 50 calibration items per class), 95.5%, 99.9% (q0 = q1 = 0.99, 5000 test,
+  50 per class), 95.5% and 98.2%. The adjusted interval is conservative there (it covers more
+  often than 95%) but not anti-conservative, so it is not narrower than it should be. These
+  settings fall outside the 93% to 97% band the main grid is held to, and the test for them
+  only requires coverage of at least 93%.
 - **Reference implementation** (`scripts/check_reference.py`, not run in CI): compares the point
   estimate and interval with the authors' `calibration.py` over 60 inputs, including test pass
   rates of 0 and 1 and sensitivity and specificity of 1. The largest difference was 1.1e-16.

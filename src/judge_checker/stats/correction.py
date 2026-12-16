@@ -121,6 +121,29 @@ def _check_level(level: float) -> None:
         raise InputError(f"level={level!r} must be between 0 and 1, for example 0.95")
 
 
+def _eq8_parts(
+    p: float, n: int, q0: float, m0: int, q1: float, m1: int, level: float
+) -> tuple[float, float, float, float] | None:
+    """Return Eq. 8's centre, half-width and the two calibration variance terms.
+
+    ``None`` when the adjusted ``q0 + q1 - 1`` is not positive. The half-width is not clipped.
+    """
+    z = float(norm.ppf(1 - (1 - level) / 2))
+    n_t, m0_t, m1_t = n + z * z, m0 + 2.0, m1 + 2.0
+    p_t = (n * p + z * z / 2) / n_t
+    q0_t = (m0 * q0 + 1) / m0_t
+    q1_t = (m1 * q1 + 1) / m1_t
+    j = q0_t + q1_t - 1.0
+    if j <= 0:
+        return None
+    theta = (p_t + q0_t - 1.0) / j
+    shift = 2 * z * z * (-(1 - theta) * q0_t * (1 - q0_t) / m0_t + theta * q1_t * (1 - q1_t) / m1_t)
+    term0 = (1 - theta) ** 2 * q0_t * (1 - q0_t) / m0_t
+    term1 = theta**2 * q1_t * (1 - q1_t) / m1_t
+    half = z * math.sqrt(p_t * (1 - p_t) / n_t + term0 + term1) / j
+    return theta + shift, half, term0, term1
+
+
 def adjusted_wald_interval(
     p: float, n: int, q0: float, m0: int, q1: float, m1: int, level: float = 0.95
 ) -> tuple[float, float]:
@@ -154,23 +177,10 @@ def adjusted_wald_interval(
     _check_count(m0, "m0")
     _check_count(m1, "m1")
     _check_level(level)
-    z = float(norm.ppf(1 - (1 - level) / 2))
-    n_t, m0_t, m1_t = n + z * z, m0 + 2.0, m1 + 2.0
-    p_t = (n * p + z * z / 2) / n_t
-    q0_t = (m0 * q0 + 1) / m0_t
-    q1_t = (m1 * q1 + 1) / m1_t
-    j = q0_t + q1_t - 1.0
-    if j <= 0:
+    parts = _eq8_parts(p, n, q0, m0, q1, m1, level)
+    if parts is None:
         return math.nan, math.nan
-    theta = (p_t + q0_t - 1.0) / j
-    shift = 2 * z * z * (-(1 - theta) * q0_t * (1 - q0_t) / m0_t + theta * q1_t * (1 - q1_t) / m1_t)
-    variance = (
-        p_t * (1 - p_t) / n_t
-        + (1 - theta) ** 2 * q0_t * (1 - q0_t) / m0_t
-        + theta**2 * q1_t * (1 - q1_t) / m1_t
-    )
-    half = z * math.sqrt(variance) / j
-    centre = theta + shift
+    centre, half, _, _ = parts
     return min(1.0, max(0.0, centre - half)), min(1.0, max(0.0, centre + half))
 
 
@@ -242,6 +252,9 @@ class LabelBudget(BaseModel):
     note: str
 
 
+_MAX_BUDGET_STEPS = 20000
+
+
 def _budget(
     target: float, extra_pass: int, extra_fail: int, attainable: bool, note: str
 ) -> LabelBudget:
@@ -274,14 +287,16 @@ def label_budget(
     split is ``m0 : m1 = sqrt(A) : sqrt(B)`` (the paper's Prop. 5.2 for q near 1), giving
     ``m0 = sqrt(A)(sqrt(A)+sqrt(B))/T`` and ``m1 = sqrt(B)(sqrt(A)+sqrt(B))/T``. A class that
     already has more labels than its optimum is held fixed and the other is solved on its own.
-    This derivation is the project's own; the paper gives no budget formula. If ``T <= 0`` the
-    test set alone is too noisy and more calibration labels cannot help.
+    The result reports the wider adjusted interval (Eq. 8), so the closed form is then topped up
+    one label at a time until that interval's half-width meets the target. This derivation is
+    the project's own; the paper gives no budget formula. If ``T <= 0`` the test set alone is
+    too noisy and more calibration labels cannot help.
 
     Examples
     --------
     >>> b = label_budget(0.6, 2000, 0.8, 100, 0.9, 100, 0.05)
-    >>> b.extra_pass, b.extra_fail
-    (196, 196)
+    >>> b.extra_pass >= 196, b.attainable
+    (True, True)
     """
     if not 0.0 < target_half_width < 1.0:
         raise InputError(
@@ -303,16 +318,6 @@ def label_budget(
     theta, _ = rogan_gladen(p, q0, q1)
     a = (1 - theta) ** 2 * q0 * (1 - q0)
     b = theta**2 * q1 * (1 - q1)
-    if a == 0 and b == 0:
-        return _budget(
-            h,
-            0,
-            0,
-            True,
-            "the sensitivity and specificity estimates are at the boundary (0 or 1), so the "
-            "calibration variance is zero and the budget cannot be computed from them; "
-            "collect more labels before relying on this interval",
-        )
     z = float(norm.ppf(1 - (1 - level) / 2))
     t = (h * j / z) ** 2 - p * (1 - p) / n
     if t <= 0:
@@ -324,18 +329,39 @@ def label_budget(
             f"test-set noise alone exceeds a half-width of {h:g}; more calibration labels "
             "cannot reach it, so score more test items",
         )
-    if a == 0:
-        need0, need1 = m0, math.ceil(b / t)
-    elif b == 0:
-        need0, need1 = math.ceil(a / t), m1
-    else:
+    need0, need1 = m0, m1
+    if a == 0 and b > 0:
+        need1 = math.ceil(b / t)
+    elif b == 0 and a > 0:
+        need0 = math.ceil(a / t)
+    elif a > 0 and b > 0:
         s = math.sqrt(a) + math.sqrt(b)
         need0, need1 = math.ceil(math.sqrt(a) * s / t), math.ceil(math.sqrt(b) * s / t)
         if need1 <= m1:
             need0 = math.ceil(a / (t - b / m1))
         elif need0 <= m0:
             need1 = math.ceil(b / (t - a / m0))
-    return _budget(h, max(0, need1 - m1), max(0, need0 - m0), True, "")
+    extra0, extra1 = max(0, need0 - m0), max(0, need1 - m1)
+    # The closed form plans with the unadjusted variance; the interval the result reports is
+    # Eq. 8, which is slightly wider. Add labels one at a time, to the class contributing more
+    # variance, until the reported half-width meets the target.
+    for _ in range(_MAX_BUDGET_STEPS):
+        parts = _eq8_parts(p, n, q0, m0 + extra0, q1, m1 + extra1, level)
+        if parts is not None and parts[1] <= h:
+            return _budget(h, extra1, extra0, True, "")
+        add_to_fail = m0 + extra0 <= m1 + extra1 if parts is None else parts[2] >= parts[3]
+        if add_to_fail:
+            extra0 += 1
+        else:
+            extra1 += 1
+    return _budget(
+        h,
+        0,
+        0,
+        False,
+        f"a half-width of {h:g} needs more than {_MAX_BUDGET_STEPS} extra labels beyond the "
+        "planning estimate; choose a wider target",
+    )
 
 
 class CorrectedPassRate(BaseModel):
@@ -380,9 +406,22 @@ class CorrectedPassRate(BaseModel):
         Examples
         --------
         >>> r = corrected_pass_rate(90, 10, 20, 80, test_pass=1200, n_test=2000)
-        >>> r.labels_needed(0.05).extra_total
-        392
+        >>> r.labels_needed(0.05).attainable
+        True
         """
+        if self.test_is_calibration:
+            return LabelBudget(
+                target_half_width=target_half_width,
+                extra_pass=0,
+                extra_fail=0,
+                extra_total=0,
+                attainable=False,
+                note=(
+                    "there is no separate test set, so the corrected rate is the human pass "
+                    "rate and a label budget for a correction does not apply; give a separate "
+                    "test set of judge verdicts"
+                ),
+            )
         return label_budget(
             self.raw_pass_rate.value,
             self.n_test,
@@ -475,6 +514,7 @@ def corrected_pass_rate(
     reliable, reason = reliability(j, min_youden)
     warnings: list[str] = []
     clipped = False
+    dropped = 0
     method = "adjusted-wald (Lee et al. 2025, Eq. 8)"
     if same_set:
         analytic = _wilson(m1, m0 + m1, "wilson (test set is the calibration set)", level)
@@ -497,7 +537,7 @@ def corrected_pass_rate(
         )
         corrected = analytic
         if bootstrap:
-            b_low, b_high, _ = bootstrap_corrected(
+            b_low, b_high, dropped = bootstrap_corrected(
                 tp, fn, fp, tn, test_pass, n_test, level, bootstrap, np.random.default_rng(seed)
             )
             corrected = Estimate(
@@ -507,6 +547,12 @@ def corrected_pass_rate(
                 method="bootstrap",
                 n=n_test,
                 ci_level=level,
+            )
+        if bootstrap and dropped:
+            warnings.append(
+                f"{dropped} of {bootstrap} bootstrap draws were undefined (a calibration class "
+                "was empty or Youden's J was not positive) and left out, so the bootstrap "
+                "interval is unreliable; use the analytic interval or collect more labels."
             )
         if clipped:
             warnings.append(

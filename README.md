@@ -269,12 +269,13 @@ print(result.labels_needed(0.05))
 judge's raw pass rate  0.501
 corrected pass rate    0.396 (95% CI 0.325 to 0.457)
 sensitivity 0.95, specificity 0.79, Youden's J 0.75, reliable: True
-target_half_width=0.05 extra_pass=0 extra_fail=175 extra_total=175 attainable=True note=''
+target_half_width=0.05 extra_pass=0 extra_fail=193 extra_total=193 attainable=True note=''
 ```
 
 The synthetic test items truly pass 40% of the time; the judge says 50%, and the correction
-recovers 0.396. `labels_needed(0.05)` says 175 more human-*fail* labels would shrink the
-half-width to 0.05 (the split between pass and fail labels is chosen to cost the fewest).
+recovers 0.396. `labels_needed(0.05)` says 193 more human-*fail* labels would shrink the
+reported interval's half-width to 0.05 (the split between pass and fail labels is chosen to cost
+the fewest). Without a separate test set there is nothing to correct, so it says so instead.
 
 - The interval is the adjusted Wald interval of Lee et al. (arXiv 2511.21140);
   `bootstrap=1000` gives a seeded percentile bootstrap instead.

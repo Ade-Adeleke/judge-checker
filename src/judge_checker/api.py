@@ -399,7 +399,7 @@ def correct_pass_rate(
         )
     combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)  # validate early
     label_set = load_labels(labels, kind="binary")
-    _, verdict_list = _pick_judge(
+    calibration_judge, verdict_list = _pick_judge(
         load_verdicts(verdicts, kind="binary"), judge_id, Path(verdicts).name
     )
     human, warnings = _human_labels(label_set, Path(labels).name, annotator, combine, min_labels)
@@ -421,7 +421,19 @@ def correct_pass_rate(
     n_test: int | None = None
     if test is not None:
         test_name = Path(test).name
-        _, test_verdicts = _pick_judge(load_verdicts(test, kind="binary"), judge_id, test_name)
+        all_test = load_verdicts(test, kind="binary")
+        test_judges = sorted({v.judge_id for v in all_test})
+        if judge_id is None and calibration_judge != "judge" and test_judges != ["judge"]:
+            # The calibration verdicts name their judge, so the test verdicts must be its own.
+            if calibration_judge not in test_judges:
+                raise InputError(
+                    f"{test_name} has verdicts from {', '.join(test_judges)} but the calibration "
+                    f"verdicts are from judge {calibration_judge!r}; the test verdicts must "
+                    "come from the same judge (or pass judge_id= to choose one)"
+                )
+            test_verdicts = [v for v in all_test if v.judge_id == calibration_judge]
+        else:
+            _, test_verdicts = _pick_judge(all_test, judge_id, test_name)
         first = [v for v in test_verdicts if v.sample_index == 0]
         if not first:
             raise InputError(f"{test_name} has no verdicts to correct; add judge verdicts")
@@ -437,8 +449,8 @@ def correct_pass_rate(
         overlap = len({v.item_id for v in first} & calibration_ids)
         if overlap:
             warnings.append(
-                f"{overlap} test item ids also appear in the calibration set, so the two sets "
-                "overlap and the interval is slightly optimistic; use separate items."
+                f"{overlap} of the {len(first)} test items are also calibration items; the "
+                "interval assumes the two sets are independent, so use separate items."
             )
     result = corrected_pass_rate(
         counts["tp"],

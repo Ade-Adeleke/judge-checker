@@ -20,11 +20,34 @@ def planning_half_width(
     return z * math.sqrt(variance) / (q0 + q1 - 1)
 
 
+def eq8_half_width(
+    p: float, n: int, q0: float, m0: int, q1: float, m1: int, level: float = 0.95
+) -> float:
+    """The half-width of the interval the result reports (Eq. 8, before clipping)."""
+    z = float(norm.ppf(1 - (1 - level) / 2))
+    n_t, m0_t, m1_t = n + z * z, m0 + 2.0, m1 + 2.0
+    p_t = (n * p + z * z / 2) / n_t
+    q0_t, q1_t = (m0 * q0 + 1) / m0_t, (m1 * q1 + 1) / m1_t
+    theta = (p_t + q0_t - 1) / (q0_t + q1_t - 1)
+    variance = (
+        p_t * (1 - p_t) / n_t
+        + (1 - theta) ** 2 * q0_t * (1 - q0_t) / m0_t
+        + theta**2 * q1_t * (1 - q1_t) / m1_t
+    )
+    return z * math.sqrt(variance) / (q0_t + q1_t - 1)
+
+
 def test_budget_equal_split_hand_worked() -> None:
+    # The unadjusted variance needs 196 more of each class; the reported (adjusted) interval is
+    # a little wider, so the budget adds the few labels that bring *that* interval to 0.05.
     b = label_budget(0.6, 2000, 0.8, 100, 0.9, 100, 0.05)
     assert b.attainable is True
-    assert (b.extra_pass, b.extra_fail, b.extra_total) == (196, 196, 392)
+    assert 196 <= b.extra_pass <= 220 and 196 <= b.extra_fail <= 220
+    assert b.extra_total == b.extra_pass + b.extra_fail
     assert b.target_half_width == 0.05
+    assert eq8_half_width(0.6, 2000, 0.8, 100 + b.extra_fail, 0.9, 100 + b.extra_pass) <= 0.05
+    # and it is not wasteful: one label fewer of each misses the target
+    assert eq8_half_width(0.6, 2000, 0.8, 99 + b.extra_fail, 0.9, 99 + b.extra_pass) > 0.05
 
 
 def test_budget_unattainable_when_test_noise_dominates() -> None:
@@ -36,8 +59,10 @@ def test_budget_unattainable_when_test_noise_dominates() -> None:
 
 def test_budget_fixed_class_already_past_its_optimum() -> None:
     b = label_budget(0.6, 2000, 0.8, 100, 0.9, 5000, 0.05)
-    assert (b.extra_pass, b.extra_fail) == (0, 53)
+    assert b.extra_pass == 0
+    assert 53 <= b.extra_fail <= 60
     assert b.attainable is True
+    assert eq8_half_width(0.6, 2000, 0.8, 100 + b.extra_fail, 0.9, 5000) <= 0.05
 
 
 def test_budget_nothing_needed_when_already_narrow() -> None:
@@ -59,16 +84,29 @@ def test_budget_property_applying_labels_meets_target() -> None:
         if not b.attainable:
             continue
         checked += 1
-        width = planning_half_width(p, n, q0, m0 + b.extra_fail, q1, m1 + b.extra_pass)
+        width = eq8_half_width(p, n, q0, m0 + b.extra_fail, q1, m1 + b.extra_pass)
         assert width <= target + 1e-9
         assert b.extra_total == b.extra_pass + b.extra_fail
     assert checked >= 10
 
 
-def test_budget_boundary_q_hats() -> None:
+def test_budget_boundary_q_hats_get_a_finite_budget() -> None:
     b = label_budget(0.5, 2000, 1.0, 50, 1.0, 50, 0.05)
-    assert b.extra_total == 0
-    assert "boundary" in b.note
+    assert b.attainable is True
+    assert eq8_half_width(0.5, 2000, 1.0, 50 + b.extra_fail, 1.0, 50 + b.extra_pass) <= 0.05
+
+
+def test_budget_one_boundary_class_still_asks_for_its_labels() -> None:
+    # Sensitivity of 1 from only 5 human-pass items is very uncertain.
+    b = label_budget(0.5, 5000, 0.8, 100, 1.0, 5, 0.05)
+    assert b.attainable is True and b.extra_pass > 0
+    assert eq8_half_width(0.5, 5000, 0.8, 100 + b.extra_fail, 1.0, 5 + b.extra_pass) <= 0.05
+
+
+def test_budget_boundary_with_an_impossible_target_is_unattainable() -> None:
+    b = label_budget(0.5, 100, 1.0, 50, 1.0, 50, 0.001)
+    assert b.attainable is False
+    assert "test items" in b.note
 
 
 def test_budget_unreliable_judge() -> None:

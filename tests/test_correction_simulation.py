@@ -83,3 +83,25 @@ def test_library_function_matches_the_vectorised_formula() -> None:
         e_low, e_high = eq8(np.array([p]), n, np.array([q0]), m0, np.array([q1]), m1)
         assert low == pytest.approx(float(e_low[0]), abs=1e-12)
         assert high == pytest.approx(float(e_high[0]), abs=1e-12)
+
+
+# Cells at the edge of the required range (J >= 0.3) and with sensitivity and specificity near
+# 1. The paper's interval is conservative there (coverage above 97%); the test only requires
+# that it does not under-cover. The measured values are in docs/methods.md.
+EDGE_GRID = [
+    (0.3, 0.65, 0.65, 5000, 50),
+    (0.6, 0.65, 0.65, 500, 200),
+    (0.6, 0.99, 0.99, 5000, 50),
+    (0.3, 0.99, 0.99, 500, 200),
+    (0.6, 0.95, 0.99, 5000, 50),
+]
+
+
+@pytest.mark.parametrize(("theta", "q0", "q1", "n", "m"), EDGE_GRID)
+def test_interval_does_not_under_cover_at_the_edges(
+    theta: float, q0: float, q1: float, n: int, m: int
+) -> None:
+    seed = (
+        7 + int(1000 * theta) * 1_000_003 + int(1000 * q0) * 10_007 + int(1000 * q1) * 101 + n + m
+    )
+    assert coverage(theta, q0, q1, n, m, seed) >= 0.93
