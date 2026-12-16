@@ -1,0 +1,107 @@
+# Methods
+
+How judge-checker computes the corrected pass rate, and how the numbers were checked. The
+agreement statistics (kappa, alpha, the human ceiling) are described in the README and in
+[judge-card.md](judge-card.md).
+
+## Corrected pass rate
+
+Setting: binary pass/fail labels. A **calibration set** has human labels and the judge's
+verdicts. A **test set** has the judge's verdicts only.
+
+- `p` is the judge's pass rate on the `n` test items.
+- `q1` (sensitivity) is the share of human-pass calibration items the judge passes; `m1` is
+  how many there are.
+- `q0` (specificity) is the share of human-fail calibration items the judge fails; `m0` is how
+  many there are.
+
+**Point estimate** (Rogan and Gladen 1978; Lee et al., Eq. 7), clipped to [0, 1]:
+
+```
+theta = (p + q0 - 1) / (q0 + q1 - 1)
+```
+
+The denominator is Youden's J. At or below 0 the judge is no better than chance and `theta` is
+undefined (`nan`). Below `min_youden` (default 0.2, this project's guard rail) the result is
+flagged unreliable, because dividing by a small J multiplies the noise. `clipped` records that
+the raw value fell outside [0, 1].
+
+**Interval** (Lee et al., Eq. 8, an adjusted Wald interval). With `z` the normal quantile for
+the confidence level:
+
+```
+n~  = n + z^2        m0~ = m0 + 2        m1~ = m1 + 2
+p~  = (n p + z^2/2) / (n + z^2)
+q0~ = (m0 q0 + 1) / (m0 + 2)             q1~ = (m1 q1 + 1) / (m1 + 2)
+theta~ = (p~ + q0~ - 1) / (q0~ + q1~ - 1)
+dtheta = 2 z^2 ( -(1 - theta~) q0~(1 - q0~)/m0~ + theta~ q1~(1 - q1~)/m1~ )
+
+interval = theta~ + dtheta  +/-  z * sqrt( p~(1-p~)/n~ + (1-theta~)^2 q0~(1-q0~)/m0~
+                                           + theta~^2 q1~(1-q1~)/m1~ ) / (q0~ + q1~ - 1)
+```
+
+with both ends clipped to [0, 1]. Test-set uncertainty enters through the `p~` term and
+calibration-set uncertainty through the `q0~` and `q1~` terms. Adding "two successes and two
+failures" (Agresti and Caffo 2000) keeps the interval from collapsing when a measured rate is
+exactly 0 or 1. The plain delta-method variance without these adjustments (Eq. 15) is what the
+label budget plans with.
+
+**Bootstrap** (`bootstrap=N`): each resample draws the calibration table from a multinomial over
+its four cells (so the number of items in each human class varies, as it would with a new
+sample) and, independently, the test pass count from a binomial. The corrected estimate is
+recomputed for each draw and the interval is the percentile interval. Draws where a class is
+empty or J is not positive are undefined and left out.
+
+**Test set is the calibration set.** If no separate test set is given, `p` and the `q`s come
+from the same items, the correction cancels, and `theta` is exactly the human pass rate. The
+result reports that rate with a Wilson interval and says so; it is not a correction.
+
+## Label budget
+
+`result.labels_needed(h)` returns how many more human-pass and human-fail items give an
+interval half-width of at most `h`. This derivation is the project's own (the paper gives the
+optimal split only for sensitivity and specificity near 1, its Prop. 5.2, and no budget).
+
+Write `A = (1-theta)^2 q0 (1-q0)`, `B = theta^2 q1 (1-q1)`, `J = q0 + q1 - 1`. A half-width `h`
+needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
+
+- If `T <= 0`, test-set noise alone exceeds `h`: more calibration labels cannot help, so score
+  more test items (`attainable` is false).
+- Otherwise the cheapest total is split `m0 : m1 = sqrt(A) : sqrt(B)`, giving
+  `m0 = sqrt(A)(sqrt(A)+sqrt(B))/T` and `m1 = sqrt(B)(sqrt(A)+sqrt(B))/T`, rounded up. A class
+  that already has more labels than this is held fixed and the other is solved on its own.
+- If the measured sensitivity and specificity are exactly 1 (or 0), both variance terms are
+  zero and the budget cannot be computed from them.
+
+## How it was checked
+
+- **Hand-worked values** for the point estimate, the interval, the label budget and the
+  boundary cases are in `tests/test_correction.py`, `tests/test_label_budget.py` and
+  `tests/test_corrected_model.py`.
+- **Coverage by simulation** (`tests/test_correction_simulation.py`): for every combination of
+  true pass rate {0.3, 0.6}, (specificity, sensitivity) {(0.8, 0.9), (0.9, 0.9), (0.7, 0.95)},
+  test size {500, 5000} and calibration size {50, 200} per class (24 settings, all with
+  J >= 0.5), 2,000 simulated datasets were drawn and the 95% interval was checked for the true
+  pass rate. Coverage ranged from 94.1% to 96.6% (mean 95.4%); the test requires every setting
+  to land between 93% and 97%. The simulated formula is written separately in the test and
+  checked against the library function.
+- **Reference implementation** (`scripts/check_reference.py`, not run in CI): compares the point
+  estimate and interval with the authors' `calibration.py` over 60 inputs, including test pass
+  rates of 0 and 1 and sensitivity and specificity of 1. The largest difference was 1.1e-16.
+  The authors' repository has no licence, so no code from it is in this project; the script
+  downloads it when run.
+- Intervals for sensitivity, specificity and the raw pass rate are Wilson score intervals
+  (Wilson 1927).
+
+## References
+
+- Lee et al., "How to Correctly Report LLM-as-a-Judge Evaluations", arXiv 2511.21140.
+- Rogan, W. J. and Gladen, B. (1978), "Estimating prevalence from the results of a screening
+  test", American Journal of Epidemiology 107.
+- Agresti, A. and Caffo, B. (2000), "Simple and effective confidence intervals for proportions
+  and differences of proportions result from adding two successes and two failures", The
+  American Statistician 54.
+- Lang, Z. and Reiczigel, J. (2014), "Confidence limits for prevalence of disease adjusted for
+  estimated sensitivity and specificity", Preventive Veterinary Medicine 113.
+- Wilson, E. B. (1927), "Probable inference, the law of succession, and statistical inference",
+  JASA 22.

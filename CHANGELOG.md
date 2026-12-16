@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `correct_pass_rate()` returns a pass rate corrected for the judge's measured sensitivity and
+  specificity (Rogan-Gladen), with Lee et al.'s adjusted Wald interval (Eq. 8) or a seeded
+  bootstrap, guard rails (Youden's J below `min_youden`, clipping) and `labels_needed()` for
+  how many more human labels would reach a target half-width. Binary labels only.
+  Also exported: `CorrectedPassRate`, `LabelBudget`.
+- Synthetic `corrected_*` example files (calibration labels and verdicts, and a separate test
+  verdicts file with a known true pass rate), written by `judge-checker example`.
+- `docs/methods.md`, `scripts/check_reference.py` (compares with the authors' reference code;
+  not run in CI) and a simulation test of interval coverage.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added

@@ -5,9 +5,11 @@
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
 > **Status: v0.1 is released.** Install it with `pip install judge-checker`. You can validate a
-> judge you have already run against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
-> scales, from one annotator or several: `judge-checker validate` writes a judge card (JSON and
-> Markdown). Running judges, corrected pass rates and bias probes are planned.
+> judge you have already run against human labels on pass/fail, ordinal (for example 1 to 5),
+> nominal and pairwise (A/B/tie) scales, from one annotator or several: `judge-checker validate`
+> writes a judge card (JSON and Markdown). From Python you can also correct a pass rate for the
+> judge's error rate (`correct_pass_rate`, unreleased, no command-line command yet). Running
+> judges and bias probes are planned.
 
 ## Quick start
 
@@ -238,6 +240,54 @@ numbers are `null`), carries a `schema_version`, and is described in
 [docs/judge-card.md](docs/judge-card.md). Lower-level pieces (`load_labels`, `load_verdicts`,
 `align_verdicts`, `binary_agreement`) are exported too.
 
+## Corrected pass rate
+
+A judge's raw pass rate is biased: it passes some answers humans would fail and fails some they
+would pass. If you have human labels on a *calibration* set and the judge's verdicts on a
+separate *test* set, `correct_pass_rate` adjusts the test pass rate for the judge's measured
+sensitivity and specificity, with an interval that includes the uncertainty from both sets:
+
+```python
+from judge_checker import correct_pass_rate
+
+result = correct_pass_rate(
+    "examples/corrected_labels.jsonl",  # human labels (calibration items)
+    "examples/corrected_verdicts.jsonl",  # the judge's verdicts on those items
+    "examples/corrected_test_verdicts.jsonl",  # the judge's verdicts on the test items
+)
+c = result.corrected
+print(f"judge's raw pass rate  {result.raw_pass_rate.value:.3f}")
+print(f"corrected pass rate    {c.value:.3f} (95% CI {c.ci_low:.3f} to {c.ci_high:.3f})")
+print(
+    f"sensitivity {result.sensitivity.value:.2f}, specificity {result.specificity.value:.2f}, "
+    f"Youden's J {result.youden_j:.2f}, reliable: {result.reliable}"
+)
+print(result.labels_needed(0.05))
+```
+
+```text
+judge's raw pass rate  0.501
+corrected pass rate    0.396 (95% CI 0.325 to 0.457)
+sensitivity 0.95, specificity 0.79, Youden's J 0.75, reliable: True
+target_half_width=0.05 extra_pass=0 extra_fail=175 extra_total=175 attainable=True note=''
+```
+
+The synthetic test items truly pass 40% of the time; the judge says 50%, and the correction
+recovers 0.396. `labels_needed(0.05)` says 175 more human-*fail* labels would shrink the
+half-width to 0.05 (the split between pass and fail labels is chosen to cost the fewest).
+
+- The interval is the adjusted Wald interval of Lee et al. (arXiv 2511.21140);
+  `bootstrap=1000` gives a seeded percentile bootstrap instead.
+- **Guard rails:** if Youden's J (sensitivity + specificity - 1) is below `min_youden`
+  (default 0.2) `reliable` is false and a warning says why; at or below 0 the judge is no
+  better than chance and the result is undefined (`nan`, `null` in JSON). `clipped` says the
+  estimate fell outside 0 to 1 and was cut back.
+- **No separate test set:** leave out the third file and the "corrected" rate is just the human
+  pass rate on the calibration items; the result says so.
+- Binary pass/fail labels only. Correction for ordinal and pairwise labels is planned after
+  v1.0. How the numbers are computed, and how they were checked, is in
+  [docs/methods.md](docs/methods.md). There is no command-line command for this yet.
+
 ## What is measured
 
 **Binary (pass/fail):** percent agreement (reported, but flagged as not chance-corrected),
@@ -290,7 +340,7 @@ annotators. `tests/test_performance.py` guards this.
 ## Planned
 
 - Running judges (LLM) and consistency checks
-- Pass rates corrected for the judge's error rate, with confidence intervals
+- `judge-checker estimate` (command-line corrected pass rates) and a corrected pass rate on the judge card
 - Bias probes (position, length, self-preference)
 - Adapters for Inspect, DeepEval, Promptfoo and MLflow
 - HTML report and README badge
