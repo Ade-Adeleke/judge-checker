@@ -1,9 +1,16 @@
 import math
 
+import numpy as np
 import pytest
 
 from judge_checker.errors import InputError
-from judge_checker.stats.correction import reliability, rogan_gladen, youden_j
+from judge_checker.stats.correction import (
+    adjusted_wald_interval,
+    bootstrap_corrected,
+    reliability,
+    rogan_gladen,
+    youden_j,
+)
 
 
 def test_rogan_gladen_hand_worked() -> None:
@@ -51,3 +58,88 @@ def test_reliability_threshold_and_reason() -> None:
 def test_reliability_rejects_bad_threshold(bad: float) -> None:
     with pytest.raises(InputError, match="min_youden"):
         reliability(0.5, min_youden=bad)
+
+
+def test_eq8_hand_worked() -> None:
+    low, high = adjusted_wald_interval(0.6, 200, 0.8, 100, 0.9, 100)
+    assert (low, high) == (pytest.approx(0.44985859, abs=1e-6), pytest.approx(0.69095183, abs=1e-6))
+    low, high = adjusted_wald_interval(0.6, 200, 0.8, 100, 0.9, 100, level=0.90)
+    assert (low, high) == (pytest.approx(0.47022130, abs=1e-6), pytest.approx(0.67288443, abs=1e-6))
+
+
+def test_eq8_boundary_q_hats_stay_finite() -> None:
+    low, high = adjusted_wald_interval(0.5, 100, 1.0, 50, 1.0, 50)
+    assert (low, high) == (pytest.approx(0.39628617, abs=1e-6), pytest.approx(0.60371383, abs=1e-6))
+
+
+def test_eq8_endpoints_clipped_to_unit_interval() -> None:
+    _, high = adjusted_wald_interval(1.0, 20, 0.9, 50, 0.95, 50)
+    assert high == 1.0
+    low, _ = adjusted_wald_interval(0.0, 20, 0.9, 50, 0.95, 50)
+    assert low == 0.0
+    for p in (0.0, 0.3, 1.0):
+        lo, hi = adjusted_wald_interval(p, 20, 0.9, 50, 0.95, 50)
+        assert 0.0 <= lo <= hi <= 1.0
+
+
+def test_eq8_width_responds_to_level_and_data() -> None:
+    def width(level: float, n: int, m: int) -> float:
+        lo, hi = adjusted_wald_interval(0.6, n, 0.8, m, 0.9, m, level)
+        return hi - lo
+
+    assert width(0.99, 200, 100) > width(0.95, 200, 100) > width(0.90, 200, 100)
+    assert width(0.95, 2000, 1000) < width(0.95, 200, 100)
+
+
+def test_eq8_undefined_when_adjusted_j_not_positive() -> None:
+    low, high = adjusted_wald_interval(0.5, 100, 0.5, 10, 0.4, 10)
+    assert math.isnan(low) and math.isnan(high)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "name"),
+    [
+        ({"n": 0}, "n"),
+        ({"m0": 0}, "m0"),
+        ({"m1": 0}, "m1"),
+        ({"p": 1.2}, "p"),
+        ({"q1": -0.1}, "q1"),
+        ({"q0": 1.5}, "q0"),
+        ({"level": 1.0}, "level"),
+    ],
+)
+def test_eq8_rejects_bad_inputs(kwargs: dict[str, float], name: str) -> None:
+    args = {"p": 0.6, "n": 200, "q0": 0.8, "m0": 100, "q1": 0.9, "m1": 100, "level": 0.95}
+    args.update(kwargs)
+    with pytest.raises(InputError, match=name):
+        adjusted_wald_interval(**args)  # type: ignore[arg-type]
+
+
+def test_bootstrap_is_seeded_and_ordered() -> None:
+    def run(seed: int) -> tuple[float, float, int]:
+        return bootstrap_corrected(
+            90, 10, 20, 80, 1200, 2000, 0.95, 400, np.random.default_rng(seed)
+        )
+
+    assert run(3) == run(3)
+    assert run(3) != run(4)
+    low, high, _ = run(3)
+    assert low <= high
+
+
+def test_bootstrap_close_to_analytic_at_large_n() -> None:
+    # p = 0.6, q0 = 0.8, q1 = 0.9 with 2000 calibration items of each human class.
+    low, high, _ = bootstrap_corrected(
+        1800, 200, 400, 1600, 12000, 20000, 0.95, 2000, np.random.default_rng(0)
+    )
+    a_low, a_high = adjusted_wald_interval(0.6, 20000, 0.8, 2000, 0.9, 2000)
+    assert low == pytest.approx(a_low, abs=0.02)
+    assert high == pytest.approx(a_high, abs=0.02)
+
+
+def test_bootstrap_counts_dropped_draws() -> None:
+    low, high, dropped = bootstrap_corrected(
+        26, 24, 24, 26, 1000, 2000, 0.95, 500, np.random.default_rng(0)
+    )
+    assert dropped > 0
+    assert math.isfinite(low) and math.isfinite(high)
