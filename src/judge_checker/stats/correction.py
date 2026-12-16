@@ -371,8 +371,8 @@ class CorrectedPassRate(BaseModel):
     bootstrap interval when one was requested. ``corrected_analytic`` is always the analytic
     version. ``raw_pass_rate`` is the judge's uncorrected pass rate on the test set,
     ``sensitivity`` and ``specificity`` are measured on the calibration set. ``reliable`` is
-    false when Youden's J is below ``min_youden``; ``clipped`` says the estimate was cut back to
-    [0, 1]. Undefined numbers are ``nan`` (``null`` in JSON).
+    false when a correction was applied and Youden's J is below ``min_youden``; ``clipped``
+    says the estimate was cut back to [0, 1]. Undefined numbers are ``nan`` (``null`` in JSON).
 
     Examples
     --------
@@ -512,6 +512,8 @@ def corrected_pass_rate(
     p = test_pass / n_test
     j = youden_j(q0, q1)
     reliable, reason = reliability(j, min_youden)
+    if same_set:
+        reliable, reason = True, None  # a human rate; the judge's errors are not used
     warnings: list[str] = []
     clipped = False
     dropped = 0
@@ -557,9 +559,16 @@ def corrected_pass_rate(
         if clipped:
             warnings.append(
                 f"The corrected pass rate was clipped to {value:g}: the raw estimate fell "
-                "outside 0 to 1, which means the test pass rate is not consistent with the "
-                "judge's measured error rates; check that the calibration and test items "
-                "come from the same population."
+                "outside 0 to 1. When the true pass rate is near 0 or 1 this happens often "
+                "from sampling noise alone; if it is not, the test pass rate is inconsistent "
+                "with the judge's measured error rates, so check that the calibration and "
+                "test items do not come from different populations."
+            )
+        if clipped and low == high:
+            warnings.append(
+                f"The interval has zero width because the estimate was clipped to {value:g}; "
+                "that does not mean the pass rate is known exactly. Score more test items and "
+                "label more calibration items."
             )
     if reason is not None:
         warnings.append(reason)

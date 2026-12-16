@@ -82,7 +82,7 @@ def test_overlap_between_test_and_calibration_ids_warns(tmp_path: Path) -> None:
     rows = [json.loads(line) for line in make_test_file(tmp_path, 10, 20).read_text().splitlines()]
     rows[0]["id"] = "item-0001"
     result = correct_pass_rate(labels, verdicts, write(tmp_path / "t2.jsonl", rows))
-    assert any("also calibration items" in w and "independent" in w for w in result.warnings)
+    assert any("calibration item" in w and "independent" in w for w in result.warnings)
 
 
 def test_several_judges_in_the_test_file_need_judge_id(tmp_path: Path) -> None:
@@ -126,8 +126,10 @@ def test_bad_options(tmp_path: Path) -> None:
     labels, verdicts = calibration(tmp_path)
     with pytest.raises(InputError, match="bootstrap"):
         correct_pass_rate(labels, verdicts, bootstrap=-1)
-    with pytest.raises(InputError, match="level"):
+    with pytest.raises(InputError, match=r"\bci="):
         correct_pass_rate(labels, verdicts, ci=1.5)
+    with pytest.raises(InputError, match=r"\bci="):
+        correct_pass_rate(labels, verdicts, ci=95)
     with pytest.raises(InputError, match="min_youden"):
         correct_pass_rate(labels, verdicts, min_youden=1.0)
 
@@ -197,3 +199,45 @@ def test_test_file_with_several_judges_uses_the_calibration_judge(tmp_path: Path
             )
     result = correct_pass_rate(labels, verdicts, write(tmp_path / "t.jsonl", rows))
     assert result.raw_pass_rate.value == pytest.approx(0.5)
+
+
+def test_a_test_file_with_only_repeat_runs_names_sample_index(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    rows = [{"id": "t1", "sample_index": 1, "judge_label": "pass"}]
+    with pytest.raises(InputError, match="sample_index 0"):
+        correct_pass_rate(labels, verdicts, write(tmp_path / "t.jsonl", rows))
+
+
+def test_test_items_without_a_first_run_are_left_out_and_counted(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    rows = [
+        {"id": "t1", "judge_label": "pass"},
+        {"id": "t2", "judge_label": "fail"},
+        {"id": "t3", "sample_index": 1, "judge_label": "pass"},
+    ]
+    result = correct_pass_rate(labels, verdicts, write(tmp_path / "t.jsonl", rows))
+    assert result.n_test == 2
+    assert any("1 test item has no sample_index 0" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize("scale", ["nominal", "ordinal", "pairwise"])
+def test_scale_error_says_only_binary_is_supported(tmp_path: Path, scale: str) -> None:
+    labels, verdicts = calibration(tmp_path)
+    with pytest.raises(InputError, match="only binary"):
+        correct_pass_rate(labels, verdicts, scale=scale)  # type: ignore[arg-type]
+
+
+def test_public_names_are_in_api_all() -> None:
+    from judge_checker import api
+
+    assert {"validate", "correct_pass_rate"} <= set(api.__all__)
+
+
+def test_overlap_warning_uses_singular_and_plural(tmp_path: Path) -> None:
+    labels, verdicts = calibration(tmp_path)
+    rows = [{"id": "item-0001", "judge_label": "pass"}, {"id": "t2", "judge_label": "fail"}]
+    one = correct_pass_rate(labels, verdicts, write(tmp_path / "t.jsonl", rows))
+    assert any("1 of the 2 test items is also a calibration item" in w for w in one.warnings)
+    rows[1]["id"] = "item-0002"
+    two = correct_pass_rate(labels, verdicts, write(tmp_path / "t2.jsonl", rows))
+    assert any("2 of the 2 test items are also calibration items" in w for w in two.warnings)

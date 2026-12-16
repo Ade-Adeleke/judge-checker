@@ -26,8 +26,8 @@ undefined (`nan`). Below `min_youden` (default 0.2, this project's guard rail) t
 flagged unreliable, because dividing by a small J multiplies the noise. `clipped` records that
 the raw value fell outside [0, 1].
 
-**Interval** (Lee et al., Eq. 8, an adjusted Wald interval). With `z` the normal quantile for
-the confidence level:
+**Interval** (Lee et al., Eq. 8, an adjusted Wald interval that builds on Lang and Reiczigel
+2014). With `z` the normal quantile for the confidence level:
 
 ```
 n~  = n + z^2        m0~ = m0 + 2        m1~ = m1 + 2

@@ -146,3 +146,23 @@ def test_bootstrap_drops_are_reported() -> None:
     assert any("bootstrap draws" in w for w in r.warnings)
     clean = corrected_pass_rate(**SEPARATE, bootstrap=500)
     assert not any("bootstrap draws" in w for w in clean.warnings)
+
+
+def test_same_set_does_not_blame_the_judge_for_the_human_rate() -> None:
+    r = corrected_pass_rate(50, 50, 50, 50)
+    assert r.corrected.value == pytest.approx(0.5)
+    assert r.reliable is True
+    assert not any("chance" in w or "Youden" in w for w in r.warnings)
+
+
+def test_clipping_warning_mentions_sampling_noise() -> None:
+    r = corrected_pass_rate(95, 5, 20, 80, 1940, 2000)
+    text = " ".join(w for w in r.warnings if "clipped" in w)
+    assert "sampling" in text and "different populations" in text
+
+
+@pytest.mark.parametrize(("test_pass", "edge"), [(2000, 1.0), (0, 0.0)])
+def test_zero_width_interval_is_explained(test_pass: int, edge: float) -> None:
+    r = corrected_pass_rate(95, 5, 20, 80, test_pass, 2000)
+    assert r.corrected.ci_low == r.corrected.ci_high == edge
+    assert any("zero width" in w and "not" in w for w in r.warnings)

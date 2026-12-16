@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import os
-from collections import Counter
 from pathlib import Path
 from typing import Literal
 
@@ -26,6 +25,8 @@ from judge_checker.stats.correction import CorrectedPassRate, corrected_pass_rat
 from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
+
+__all__ = ["correct_pass_rate", "validate"]
 
 
 def _pick_judge(
@@ -289,9 +290,6 @@ def validate(
     )
 
 
-__all__ = ["validate"]
-
-
 def _human_labels(
     label_set: LabelSet,
     file_name: str,
@@ -394,10 +392,12 @@ def correct_pass_rate(
     """
     if scale != "binary":
         raise InputError(
-            f"scale={scale!r}: correction for ordinal and pairwise labels is not supported yet "
-            "(planned after v1.0); use scale='binary'"
+            f"scale={scale!r}: correction supports only binary pass/fail labels "
+            "(ordinal and pairwise correction is planned after v1.0); use scale='binary'"
         )
     combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)  # validate early
+    if not 0.0 < ci < 1.0:
+        raise InputError(f"ci={ci!r} must be between 0 and 1, for example 0.95")
     label_set = load_labels(labels, kind="binary")
     calibration_judge, verdict_list = _pick_judge(
         load_verdicts(verdicts, kind="binary"), judge_id, Path(verdicts).name
@@ -436,21 +436,25 @@ def correct_pass_rate(
             _, test_verdicts = _pick_judge(all_test, judge_id, test_name)
         first = [v for v in test_verdicts if v.sample_index == 0]
         if not first:
-            raise InputError(f"{test_name} has no verdicts to correct; add judge verdicts")
-        repeated = sorted(i for i, c in Counter(v.item_id for v in first).items() if c > 1)
-        if repeated:
             raise InputError(
-                f"{test_name} has more than one verdict for id {repeated[0]!r}"
-                f"{f' (and {len(repeated) - 1} more)' if len(repeated) > 1 else ''}; "
-                "keep one verdict per item (repeated runs go in sample_index)"
+                f"{test_name} has no sample_index 0 verdicts to correct; the first run of each "
+                "item is used, so give each item a verdict with sample_index 0 (or none)"
+            )
+        no_first = len({v.item_id for v in test_verdicts} - {v.item_id for v in first})
+        if no_first:
+            warnings.append(
+                f"{no_first} test item has no sample_index 0 verdict and was left out."
+                if no_first == 1
+                else f"{no_first} test items have no sample_index 0 verdict and were left out."
             )
         n_test = len(first)
         test_pass = sum(1 for v in first if v.label == 1)
         overlap = len({v.item_id for v in first} & calibration_ids)
         if overlap:
             warnings.append(
-                f"{overlap} of the {len(first)} test items are also calibration items; the "
-                "interval assumes the two sets are independent, so use separate items."
+                f"{overlap} of the {len(first)} test items "
+                f"{'is also a calibration item' if overlap == 1 else 'are also calibration items'}"
+                "; the interval assumes the two sets are independent, so use separate items."
             )
     result = corrected_pass_rate(
         counts["tp"],
