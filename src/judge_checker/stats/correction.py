@@ -21,12 +21,16 @@ from pydantic import BaseModel
 from scipy.stats import norm
 
 from judge_checker.errors import InputError
+from judge_checker.models import Estimate
 from judge_checker.stats.bootstrap import percentile_interval
+from judge_checker.stats.intervals import wilson_interval
 
 __all__ = [
+    "CorrectedPassRate",
     "LabelBudget",
     "adjusted_wald_interval",
     "bootstrap_corrected",
+    "corrected_pass_rate",
     "label_budget",
     "reliability",
     "rogan_gladen",
@@ -332,3 +336,202 @@ def label_budget(
         elif need0 <= m0:
             need1 = math.ceil(b / (t - a / m0))
     return _budget(h, max(0, need1 - m1), max(0, need0 - m0), True, "")
+
+
+class CorrectedPassRate(BaseModel):
+    """A judge's pass rate corrected for its measured error rates.
+
+    ``corrected`` is the headline estimate; its interval is the adjusted Wald interval, or the
+    bootstrap interval when one was requested. ``corrected_analytic`` is always the analytic
+    version. ``raw_pass_rate`` is the judge's uncorrected pass rate on the test set,
+    ``sensitivity`` and ``specificity`` are measured on the calibration set. ``reliable`` is
+    false when Youden's J is below ``min_youden``; ``clipped`` says the estimate was cut back to
+    [0, 1]. Undefined numbers are ``nan`` (``null`` in JSON).
+
+    Examples
+    --------
+    >>> r = corrected_pass_rate(90, 10, 20, 80, test_pass=1200, n_test=2000)
+    >>> round(r.corrected.value, 3), round(r.raw_pass_rate.value, 3)
+    (0.571, 0.6)
+    """
+
+    corrected: Estimate
+    corrected_analytic: Estimate
+    raw_pass_rate: Estimate
+    sensitivity: Estimate
+    specificity: Estimate
+    youden_j: float
+    n_test: int
+    n_calibration: int
+    m_pass: int
+    m_fail: int
+    test_is_calibration: bool
+    reliable: bool
+    clipped: bool
+    min_youden: float
+    level: float
+    warnings: list[str]
+
+    def labels_needed(self, target_half_width: float) -> LabelBudget:
+        """Return the extra human labels needed for an interval half-width of at most this.
+
+        See :func:`label_budget` for the derivation.
+
+        Examples
+        --------
+        >>> r = corrected_pass_rate(90, 10, 20, 80, test_pass=1200, n_test=2000)
+        >>> r.labels_needed(0.05).extra_total
+        392
+        """
+        return label_budget(
+            self.raw_pass_rate.value,
+            self.n_test,
+            self.specificity.value,
+            self.m_fail,
+            self.sensitivity.value,
+            self.m_pass,
+            target_half_width,
+            self.level,
+        )
+
+
+def _wilson(successes: int, n: int, method: str, level: float) -> Estimate:
+    low, high = wilson_interval(successes, n, level)
+    return Estimate(
+        value=successes / n,
+        ci_low=float(low),
+        ci_high=float(high),
+        method=method,
+        n=n,
+        ci_level=level,
+    )
+
+
+def corrected_pass_rate(
+    tp: int,
+    fn: int,
+    fp: int,
+    tn: int,
+    test_pass: int | None = None,
+    n_test: int | None = None,
+    *,
+    level: float = 0.95,
+    bootstrap: int = 0,
+    seed: int = 0,
+    min_youden: float = 0.2,
+) -> CorrectedPassRate:
+    """Correct a judge's pass rate from counts.
+
+    ``tp``, ``fn``, ``fp`` and ``tn`` are the calibration counts: human pass and judge pass,
+    human pass and judge fail, human fail and judge pass, human fail and judge fail.
+    ``test_pass`` of ``n_test`` test items passed according to the judge. Leave both out when
+    the test set is the calibration set: the corrected rate is then just the human pass rate
+    (with a Wilson interval), because the judge's rate on the very items used to measure its
+    errors adds nothing.
+
+    The interval is Lee et al.'s adjusted Wald interval (Eq. 8); with ``bootstrap > 0`` it is
+    a percentile bootstrap that resamples calibration and test items independently. Guard
+    rails never raise: a low Youden's J sets ``reliable`` to false and adds a warning.
+
+    References
+    ----------
+    Lee et al., arXiv 2511.21140. Rogan and Gladen (1978).
+
+    Examples
+    --------
+    >>> r = corrected_pass_rate(90, 10, 20, 80, test_pass=1200, n_test=2000)
+    >>> (round(r.corrected.ci_low, 3), round(r.corrected.ci_high, 3))
+    (0.45, 0.691)
+    """
+    for name, count in (("tp", tp), ("fn", fn), ("fp", fp), ("tn", tn)):
+        if count < 0:
+            raise InputError(f"{name}={count!r} must not be negative")
+    if (test_pass is None) != (n_test is None):
+        raise InputError("test_pass and n_test must be given together, or both left out")
+    if bootstrap < 0:
+        raise InputError(f"bootstrap={bootstrap!r} must be 0 (analytic interval) or more")
+    _check_level(level)
+    m1, m0 = tp + fn, fp + tn
+    if m1 == 0:
+        raise InputError(
+            "the calibration set has no human-pass items, so sensitivity cannot be measured; "
+            "label more human-pass items"
+        )
+    if m0 == 0:
+        raise InputError(
+            "the calibration set has no human-fail items, so specificity cannot be measured; "
+            "label more human-fail items"
+        )
+    same_set = test_pass is None or n_test is None
+    if test_pass is None or n_test is None:
+        test_pass, n_test = tp + fp, m0 + m1
+    _check_count(n_test, "n_test")
+    if not 0 <= test_pass <= n_test:
+        raise InputError(f"test_pass={test_pass!r} must be between 0 and n_test={n_test!r}")
+
+    q1, q0 = tp / m1, tn / m0
+    p = test_pass / n_test
+    j = youden_j(q0, q1)
+    reliable, reason = reliability(j, min_youden)
+    warnings: list[str] = []
+    clipped = False
+    method = "adjusted-wald (Lee et al. 2025, Eq. 8)"
+    if same_set:
+        analytic = _wilson(m1, m0 + m1, "wilson (test set is the calibration set)", level)
+        corrected = analytic
+        warnings.append(
+            "The test set is the calibration set, so the corrected pass rate is the human pass "
+            "rate; give a separate test set of judge verdicts to correct the pass rate of "
+            "other items."
+        )
+        if bootstrap:
+            warnings.append(
+                "bootstrap was ignored: with no separate test set the estimate is a plain "
+                "proportion."
+            )
+    else:
+        value, clipped = rogan_gladen(p, q0, q1)
+        low, high = adjusted_wald_interval(p, n_test, q0, m0, q1, m1, level)
+        analytic = Estimate(
+            value=value, ci_low=low, ci_high=high, method=method, n=n_test, ci_level=level
+        )
+        corrected = analytic
+        if bootstrap:
+            b_low, b_high, _ = bootstrap_corrected(
+                tp, fn, fp, tn, test_pass, n_test, level, bootstrap, np.random.default_rng(seed)
+            )
+            corrected = Estimate(
+                value=value,
+                ci_low=b_low,
+                ci_high=b_high,
+                method="bootstrap",
+                n=n_test,
+                ci_level=level,
+            )
+        if clipped:
+            warnings.append(
+                f"The corrected pass rate was clipped to {value:g}: the raw estimate fell "
+                "outside 0 to 1, which means the test pass rate is not consistent with the "
+                "judge's measured error rates; check that the calibration and test items "
+                "come from the same population."
+            )
+    if reason is not None:
+        warnings.append(reason)
+    return CorrectedPassRate(
+        corrected=corrected,
+        corrected_analytic=analytic,
+        raw_pass_rate=_wilson(test_pass, n_test, "wilson", level),
+        sensitivity=_wilson(tp, m1, "wilson", level),
+        specificity=_wilson(tn, m0, "wilson", level),
+        youden_j=j,
+        n_test=n_test,
+        n_calibration=m0 + m1,
+        m_pass=m1,
+        m_fail=m0,
+        test_is_calibration=same_set,
+        reliable=reliable,
+        clipped=clipped,
+        min_youden=min_youden,
+        level=level,
+        warnings=warnings,
+    )
