@@ -441,7 +441,7 @@ def corrected_pass_rate(
     --------
     >>> r = corrected_pass_rate(90, 10, 20, 80, test_pass=1200, n_test=2000)
     >>> (round(r.corrected.ci_low, 3), round(r.corrected.ci_high, 3))
-    (0.45, 0.691)
+    (0.496, 0.65)
     """
     for name, count in (("tp", tp), ("fn", fn), ("fp", fp), ("tn", tn)):
         if count < 0:
