@@ -4,24 +4,47 @@ from __future__ import annotations
 
 import math
 import os
+from collections import Counter
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
 from judge_checker.io import align_verdicts, category_names, load_labels, load_verdicts
+from judge_checker.models import LabelSet, Verdict
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
     CategoricalAgreement,
     categorical_agreement,
     infer_levels,
 )
+from judge_checker.stats.correction import CorrectedPassRate, corrected_pass_rate
 from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
+
+
+def _pick_judge(
+    all_verdicts: list[Verdict], judge_id: str | None, file_name: str
+) -> tuple[str, list[Verdict]]:
+    """Return the chosen judge's id and its verdicts from a verdicts file."""
+    judges = sorted({v.judge_id for v in all_verdicts})
+    if judge_id is None:
+        if len(judges) > 1:
+            raise InputError(
+                f"{file_name} has verdicts from several judges ({', '.join(judges)}); "
+                "choose one with judge_id= (command line: --judge-id)"
+            )
+        return judges[0], all_verdicts
+    if judge_id in judges:
+        return judge_id, [v for v in all_verdicts if v.judge_id == judge_id]
+    if judges == ["judge"]:  # no judge_id column: the argument just names the judge
+        return judge_id, all_verdicts
+    raise InputError(f"judge {judge_id!r} not found in {file_name}; available: {', '.join(judges)}")
 
 
 def validate(
@@ -104,23 +127,7 @@ def validate(
         bootstrap = 0 if scale == "binary" else 1000
     label_set = load_labels(labels, kind=scale)
     all_verdicts = load_verdicts(verdicts, kind=scale)
-    judges = sorted({v.judge_id for v in all_verdicts})
-    if judge_id is None:
-        if len(judges) > 1:
-            raise InputError(
-                f"{Path(verdicts).name} has verdicts from several judges ({', '.join(judges)}); "
-                "choose one with judge_id= (command line: --judge-id)"
-            )
-        judge_id = judges[0]
-        verdict_list = all_verdicts
-    elif judge_id in judges:
-        verdict_list = [v for v in all_verdicts if v.judge_id == judge_id]
-    elif judges == ["judge"]:  # no judge_id column: the argument just names the judge
-        verdict_list = all_verdicts
-    else:
-        raise InputError(
-            f"judge {judge_id!r} not found in {Path(verdicts).name}; available: {', '.join(judges)}"
-        )
+    judge_id, verdict_list = _pick_judge(all_verdicts, judge_id, Path(verdicts).name)
 
     many = len(label_set.annotators) > 1
     consensus = None
@@ -283,3 +290,167 @@ def validate(
 
 
 __all__ = ["validate"]
+
+
+def _human_labels(
+    label_set: LabelSet,
+    file_name: str,
+    annotator: str | None,
+    combine: Literal["majority", "unanimous"],
+    min_labels: int,
+) -> tuple[NDArray[np.float64], list[str]]:
+    """Return one human label per item (``nan`` where there is none) and warnings about it."""
+    warnings: list[str] = []
+    if annotator is None and len(label_set.annotators) == 1:
+        human = label_set.matrix[:, 0]
+        unlabelled = int(np.sum(np.isnan(human)))
+    elif annotator is not None:
+        if annotator not in label_set.annotators:
+            raise InputError(
+                f"annotator {annotator!r} not found in {file_name}; "
+                f"available: {', '.join(label_set.annotators)}"
+            )
+        human = label_set.matrix[:, label_set.annotators.index(annotator)]
+        unlabelled = int(np.sum(np.isnan(human)))
+    else:
+        consensus = combine_labels(label_set.matrix, rule=combine, min_labels=min_labels)
+        human = consensus.labels
+        unlabelled = int(np.sum(consensus.n_votes == 0))
+        if consensus.n_no_consensus:
+            n = consensus.n_no_consensus
+            warnings.append(
+                f"{n} item where the annotators tied or disagreed was excluded."
+                if n == 1
+                else f"{n} items where the annotators tied or disagreed were excluded."
+            )
+        if consensus.n_below_min:
+            n = consensus.n_below_min
+            warnings.append(
+                f"{n} item with fewer than {min_labels} labels was excluded."
+                if n == 1
+                else f"{n} items with fewer than {min_labels} labels were excluded."
+            )
+    if unlabelled:
+        warnings.append(
+            f"{unlabelled} calibration items have no human label and were left out."
+            if unlabelled != 1
+            else "1 calibration item has no human label and was left out."
+        )
+    return human, warnings
+
+
+def correct_pass_rate(
+    labels: str | os.PathLike[str],
+    verdicts: str | os.PathLike[str],
+    test: str | os.PathLike[str] | None = None,
+    *,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary",
+    annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    judge_id: str | None = None,
+    ci: float = 0.95,
+    bootstrap: int = 0,
+    seed: int = 0,
+    min_youden: float = 0.2,
+) -> CorrectedPassRate:
+    """Correct a judge's pass rate on a test set using its errors on human-labelled items.
+
+    ``labels`` and ``verdicts`` are the calibration set: human labels and the judge's verdicts
+    on the same items (matched by ``id``). ``test`` holds the judge's verdicts on other items
+    (columns ``id`` and ``judge_label``; no human labels needed). The result is the pass rate
+    those items would have if the judge made no errors, with an interval that covers both the
+    test-set and the calibration-set uncertainty. Leave ``test`` out and the test set is the
+    calibration set, so the "corrected" rate is just the human pass rate (the result says so).
+
+    Only binary pass/fail labels are supported; correction for ordinal and pairwise labels is
+    planned after v1.0. Several annotators are combined into a consensus as in
+    :func:`validate` (``annotator``, ``combine``, ``min_labels``). Items without a human label
+    are left out and counted in ``warnings``. See
+    :func:`~judge_checker.stats.correction.corrected_pass_rate` for the statistics, the
+    ``bootstrap`` option and the ``min_youden`` guard rail, and
+    :meth:`~judge_checker.CorrectedPassRate.labels_needed` for how many more labels would
+    tighten the interval.
+
+    Raises
+    ------
+    InputError
+        For unreadable files, a calibration set with no human-pass or no human-fail items,
+        several judges without ``judge_id``, duplicate test ids, or an unsupported scale.
+
+    References
+    ----------
+    Lee et al., "How to Correctly Report LLM-as-a-Judge Evaluations", arXiv 2511.21140.
+
+    Examples
+    --------
+    >>> result = correct_pass_rate(
+    ...     "examples/corrected_labels.jsonl",
+    ...     "examples/corrected_verdicts.jsonl",
+    ...     "examples/corrected_test_verdicts.jsonl",
+    ... )
+    >>> round(result.raw_pass_rate.value, 3) > round(result.corrected.value, 3)
+    True
+    """
+    if scale != "binary":
+        raise InputError(
+            f"scale={scale!r}: correction for ordinal and pairwise labels is not supported yet "
+            "(planned after v1.0); use scale='binary'"
+        )
+    combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)  # validate early
+    label_set = load_labels(labels, kind="binary")
+    _, verdict_list = _pick_judge(
+        load_verdicts(verdicts, kind="binary"), judge_id, Path(verdicts).name
+    )
+    human, warnings = _human_labels(label_set, Path(labels).name, annotator, combine, min_labels)
+    judge = align_verdicts(label_set, verdict_list)
+    keep = ~np.isnan(human)
+    if not keep.any():
+        raise InputError(
+            f"no item in {Path(labels).name} has a usable human label; check the label column"
+        )
+    h, j = human[keep], judge[keep]
+    calibration_ids = {i for i, k in zip(label_set.ids, keep, strict=True) if k}
+    counts = {
+        "tp": int(np.sum((h == 1) & (j == 1))),
+        "fn": int(np.sum((h == 1) & (j == 0))),
+        "fp": int(np.sum((h == 0) & (j == 1))),
+        "tn": int(np.sum((h == 0) & (j == 0))),
+    }
+    test_pass: int | None = None
+    n_test: int | None = None
+    if test is not None:
+        test_name = Path(test).name
+        _, test_verdicts = _pick_judge(load_verdicts(test, kind="binary"), judge_id, test_name)
+        first = [v for v in test_verdicts if v.sample_index == 0]
+        if not first:
+            raise InputError(f"{test_name} has no verdicts to correct; add judge verdicts")
+        repeated = sorted(i for i, c in Counter(v.item_id for v in first).items() if c > 1)
+        if repeated:
+            raise InputError(
+                f"{test_name} has more than one verdict for id {repeated[0]!r}"
+                f"{f' (and {len(repeated) - 1} more)' if len(repeated) > 1 else ''}; "
+                "keep one verdict per item (repeated runs go in sample_index)"
+            )
+        n_test = len(first)
+        test_pass = sum(1 for v in first if v.label == 1)
+        overlap = len({v.item_id for v in first} & calibration_ids)
+        if overlap:
+            warnings.append(
+                f"{overlap} test item ids also appear in the calibration set, so the two sets "
+                "overlap and the interval is slightly optimistic; use separate items."
+            )
+    result = corrected_pass_rate(
+        counts["tp"],
+        counts["fn"],
+        counts["fp"],
+        counts["tn"],
+        test_pass,
+        n_test,
+        level=ci,
+        bootstrap=bootstrap,
+        seed=seed,
+        min_youden=min_youden,
+    )
+    result.warnings = [*warnings, *result.warnings]
+    return result
