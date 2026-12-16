@@ -17,14 +17,17 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from pydantic import BaseModel
 from scipy.stats import norm
 
 from judge_checker.errors import InputError
 from judge_checker.stats.bootstrap import percentile_interval
 
 __all__ = [
+    "LabelBudget",
     "adjusted_wald_interval",
     "bootstrap_corrected",
+    "label_budget",
     "reliability",
     "rogan_gladen",
     "youden_j",
@@ -211,3 +214,121 @@ def bootstrap_corrected(
         theta = np.clip((passes + q0 - 1.0) / j, 0.0, 1.0)
     theta = np.where(j > 0, theta, np.nan)
     return percentile_interval(theta, level)
+
+
+class LabelBudget(BaseModel):
+    """How many more human labels would reach a target interval half-width.
+
+    ``extra_pass`` is the number of additional human-pass calibration items and ``extra_fail``
+    the additional human-fail items. ``attainable`` is false when more calibration labels
+    cannot reach the target (see ``note``).
+
+    Examples
+    --------
+    >>> LabelBudget(target_half_width=0.05, extra_pass=1, extra_fail=2, extra_total=3,
+    ...             attainable=True, note="").extra_total
+    3
+    """
+
+    target_half_width: float
+    extra_pass: int
+    extra_fail: int
+    extra_total: int
+    attainable: bool
+    note: str
+
+
+def _budget(
+    target: float, extra_pass: int, extra_fail: int, attainable: bool, note: str
+) -> LabelBudget:
+    return LabelBudget(
+        target_half_width=target,
+        extra_pass=extra_pass,
+        extra_fail=extra_fail,
+        extra_total=extra_pass + extra_fail,
+        attainable=attainable,
+        note=note,
+    )
+
+
+def label_budget(
+    p: float,
+    n: int,
+    q0: float,
+    m0: int,
+    q1: float,
+    m1: int,
+    target_half_width: float,
+    level: float = 0.95,
+) -> LabelBudget:
+    """Return the extra calibration labels needed for a target interval half-width.
+
+    Plans with the delta-method variance (Lee et al. 2025, Eq. 15)
+    ``[p(1-p)/n + A/m0 + B/m1] / J^2`` where ``A = (1-theta)^2 q0 (1-q0)``,
+    ``B = theta^2 q1 (1-q1)`` and ``J = q0 + q1 - 1``. A half-width ``h`` needs
+    ``A/m0 + B/m1 <= T`` with ``T = (h J / z)^2 - p(1-p)/n``. For a fixed total the cheapest
+    split is ``m0 : m1 = sqrt(A) : sqrt(B)`` (the paper's Prop. 5.2 for q near 1), giving
+    ``m0 = sqrt(A)(sqrt(A)+sqrt(B))/T`` and ``m1 = sqrt(B)(sqrt(A)+sqrt(B))/T``. A class that
+    already has more labels than its optimum is held fixed and the other is solved on its own.
+    This derivation is the project's own; the paper gives no budget formula. If ``T <= 0`` the
+    test set alone is too noisy and more calibration labels cannot help.
+
+    Examples
+    --------
+    >>> b = label_budget(0.6, 2000, 0.8, 100, 0.9, 100, 0.05)
+    >>> b.extra_pass, b.extra_fail
+    (196, 196)
+    """
+    if not 0.0 < target_half_width < 1.0:
+        raise InputError(
+            f"target_half_width={target_half_width!r} must be between 0 and 1, for example 0.03"
+        )
+    _check_unit(p, "p")
+    _check_unit(q0, "q0")
+    _check_unit(q1, "q1")
+    _check_count(n, "n")
+    _check_count(m0, "m0")
+    _check_count(m1, "m1")
+    _check_level(level)
+    h = target_half_width
+    j = youden_j(q0, q1)
+    if j <= 0:
+        return _budget(
+            h, 0, 0, False, "the judge is no better than chance, so more labels cannot fix it"
+        )
+    theta, _ = rogan_gladen(p, q0, q1)
+    a = (1 - theta) ** 2 * q0 * (1 - q0)
+    b = theta**2 * q1 * (1 - q1)
+    if a == 0 and b == 0:
+        return _budget(
+            h,
+            0,
+            0,
+            True,
+            "the sensitivity and specificity estimates are at the boundary (0 or 1), so the "
+            "calibration variance is zero and the budget cannot be computed from them; "
+            "collect more labels before relying on this interval",
+        )
+    z = float(norm.ppf(1 - (1 - level) / 2))
+    t = (h * j / z) ** 2 - p * (1 - p) / n
+    if t <= 0:
+        return _budget(
+            h,
+            0,
+            0,
+            False,
+            f"test-set noise alone exceeds a half-width of {h:g}; more calibration labels "
+            "cannot reach it, so score more test items",
+        )
+    if a == 0:
+        need0, need1 = m0, math.ceil(b / t)
+    elif b == 0:
+        need0, need1 = math.ceil(a / t), m1
+    else:
+        s = math.sqrt(a) + math.sqrt(b)
+        need0, need1 = math.ceil(math.sqrt(a) * s / t), math.ceil(math.sqrt(b) * s / t)
+        if need1 <= m1:
+            need0 = math.ceil(a / (t - b / m1))
+        elif need0 <= m0:
+            need1 = math.ceil(b / (t - a / m0))
+    return _budget(h, max(0, need1 - m1), max(0, need0 - m0), True, "")
