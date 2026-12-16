@@ -16,6 +16,9 @@ NAMES = [
     "pairwise_verdicts.jsonl",
     "multi_labels.jsonl",
     "multi_verdicts.jsonl",
+    "corrected_labels.jsonl",
+    "corrected_verdicts.jsonl",
+    "corrected_test_verdicts.jsonl",
 ]
 
 
