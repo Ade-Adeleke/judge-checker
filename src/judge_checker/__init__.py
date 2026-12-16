@@ -4,7 +4,7 @@ Validate an LLM judge's existing verdicts against human labels and get a judge c
 """
 
 from judge_checker._version import __version__
-from judge_checker.api import validate
+from judge_checker.api import correct_pass_rate, validate
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
 from judge_checker.io import align_verdicts, load_labels, load_verdicts
@@ -16,9 +16,13 @@ from judge_checker.stats.agreement import (
     confusion_matrix,
 )
 from judge_checker.stats.categorical import CategoricalAgreement, categorical_agreement
+from judge_checker.stats.correction import CorrectedPassRate, LabelBudget
 
 __all__ = [
     "CategoricalAgreement",
+    "CorrectedPassRate",
+    "LabelBudget",
+    "correct_pass_rate",
     "categorical_agreement",
     "GateResult",
     "JudgeCard",

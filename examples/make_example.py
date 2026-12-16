@@ -3,8 +3,8 @@
 All data is synthetic: placeholder text, with human labels and judge verdicts drawn from a
 seeded random process. No external data or real model output is involved.
 
-Usage: ``python examples/make_example.py [--kind binary|ordinal|multi|pairwise] [--n 200] [--seed 0]
-[--out DIR]``
+Usage: ``python examples/make_example.py [--kind binary|ordinal|multi|pairwise|corrected]
+[--n 200] [--seed 0] [--out DIR]``
 """
 
 from __future__ import annotations
@@ -157,29 +157,83 @@ def generate_pairwise(
     return labels, verdicts
 
 
+def generate_corrected(
+    n_cal: int = 300,
+    n_test: int = 2000,
+    seed: int = 0,
+    cal_prevalence: float = 0.6,
+    test_prevalence: float = 0.4,
+    sensitivity: float = 0.9,
+    specificity: float = 0.8,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return ``(calibration_labels, calibration_verdicts, test_verdicts)`` for correction.
+
+    The calibration items have human labels and judge verdicts. The test items have judge
+    verdicts only, and a different true pass rate (``test_prevalence``), so the judge's raw
+    pass rate on them (``sensitivity * p + (1 - specificity) * (1 - p)``, here 0.48) is biased
+    and the corrected rate should be close to ``test_prevalence`` (here 0.4).
+    """
+    rng = np.random.default_rng(seed)
+
+    def judge_passes(truth: Any) -> Any:
+        u = rng.random(len(truth))
+        return np.where(truth, u < sensitivity, u >= specificity)
+
+    truth = rng.random(n_cal) < cal_prevalence
+    judge = judge_passes(truth)
+    test_truth = rng.random(n_test) < test_prevalence
+    test_judge = judge_passes(test_truth)
+    labels: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    for i in range(n_cal):
+        item_id = f"item-{i + 1:03d}"
+        labels.append(
+            {
+                "id": item_id,
+                "input": f"Synthetic question {i + 1}?",
+                "output": f"Synthetic response {i + 1}.",
+                "human_label": "pass" if truth[i] else "fail",
+            }
+        )
+        verdicts.append({"id": item_id, "judge_label": "pass" if judge[i] else "fail"})
+    test = [
+        {"id": f"test-{i + 1:04d}", "judge_label": "pass" if test_judge[i] else "fail"}
+        for i in range(n_test)
+    ]
+    return labels, verdicts, test
+
+
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write the example files (``--kind`` binary, ordinal or multi) to ``--out``."""
+    """Write the example files (``--kind`` binary, ordinal, multi, pairwise or corrected)."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--n", type=int, default=None, help="items (default 200; 300 corrected)")
+    parser.add_argument("--n-test", type=int, default=2000, help="test items (corrected only)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--kind", choices=["binary", "ordinal", "multi", "pairwise"], default="binary"
+        "--kind",
+        choices=["binary", "ordinal", "multi", "pairwise", "corrected"],
+        default="binary",
     )
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
     prefix = "" if args.kind == "binary" else f"{args.kind}_"
-    make = {
-        "binary": generate,
-        "ordinal": generate_ordinal,
-        "multi": generate_multi,
-        "pairwise": generate_pairwise,
-    }[args.kind]
-    labels, verdicts = make(n=args.n, seed=args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.kind == "corrected":
+        n_cal = 300 if args.n is None else args.n
+        labels, verdicts, test = generate_corrected(n_cal=n_cal, n_test=args.n_test, seed=args.seed)
+        _write(args.out / "corrected_test_verdicts.jsonl", test)
+    else:
+        make = {
+            "binary": generate,
+            "ordinal": generate_ordinal,
+            "multi": generate_multi,
+            "pairwise": generate_pairwise,
+        }[args.kind]
+        labels, verdicts = make(n=200 if args.n is None else args.n, seed=args.seed)
     _write(args.out / f"{prefix}labels.jsonl", labels)
     _write(args.out / f"{prefix}verdicts.jsonl", verdicts)
     return 0

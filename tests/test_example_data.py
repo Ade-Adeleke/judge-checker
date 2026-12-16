@@ -121,3 +121,25 @@ def test_other_examples_unchanged(tmp_path: Path) -> None:
         for stem in ("labels", "verdicts"):
             name = f"{prefix}{stem}.jsonl"
             assert (tmp_path / name).read_bytes() == (EXAMPLES / name).read_bytes()
+
+
+def test_corrected_example_is_deterministic_and_close() -> None:
+    gen = load_script().generate_corrected
+    assert gen(n_cal=50, n_test=80, seed=3) == gen(n_cal=50, n_test=80, seed=3)
+    assert gen(n_cal=50, n_test=80, seed=3) != gen(n_cal=50, n_test=80, seed=4)
+    labels, verdicts, test = gen(n_cal=20000, n_test=20000, seed=1)
+    human = np.array([r["human_label"] == "pass" for r in labels])
+    judge = np.array([v["judge_label"] == "pass" for v in verdicts])
+    assert abs(judge[human].mean() - 0.9) < 0.02
+    assert abs((~judge[~human]).mean() - 0.8) < 0.02
+    assert abs(np.mean([t["judge_label"] == "pass" for t in test]) - 0.48) < 0.01
+    assert {t["id"] for t in test}.isdisjoint({r["id"] for r in labels})
+    assert set(test[0]) == {"id", "judge_label"}
+
+
+def test_corrected_files_match_the_generator(tmp_path: Path) -> None:
+    script = load_script()
+    assert script.main(["--kind", "corrected", "--out", str(tmp_path)]) == 0
+    for name in ("labels", "verdicts", "test_verdicts"):
+        file = f"corrected_{name}.jsonl"
+        assert (tmp_path / file).read_bytes() == (EXAMPLES / file).read_bytes()

@@ -70,6 +70,9 @@ packages = ["src/judge_checker"]
 "examples/pairwise_verdicts.jsonl" = "judge_checker/_examples/pairwise_verdicts.jsonl"
 "examples/multi_labels.jsonl" = "judge_checker/_examples/multi_labels.jsonl"
 "examples/multi_verdicts.jsonl" = "judge_checker/_examples/multi_verdicts.jsonl"
+"examples/corrected_labels.jsonl" = "judge_checker/_examples/corrected_labels.jsonl"
+"examples/corrected_verdicts.jsonl" = "judge_checker/_examples/corrected_verdicts.jsonl"
+"examples/corrected_test_verdicts.jsonl" = "judge_checker/_examples/corrected_test_verdicts.jsonl"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/CLAUDE.md", "/docs/superpowers", "/.superpowers", "/dist"]
