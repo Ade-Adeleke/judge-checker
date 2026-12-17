@@ -79,6 +79,30 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
 - With no separate test set there is nothing to correct and no budget; `attainable` is false
   and the note says to give a separate test set.
 
+## Consistency
+
+`check_consistency` takes the verdicts from running one judge `k` times on every item.
+
+- **Complete items.** `k` is the most runs any item has. Items with fewer verdicts are left out
+  and counted (`n_incomplete`). At least 2 runs and 2 complete items are needed.
+- **Flip rate.** The share of items whose verdicts are not all the same, with a Wilson score
+  interval (Wilson 1927).
+- **Fleiss' kappa across runs** (Fleiss 1971), treating each run as a rater: with `c_ij` the
+  number of runs giving item `i` label `j`, per-item agreement is
+  `P_i = (sum_j c_ij^2 - k) / (k (k - 1))`, `p_j` is the overall share of label `j`, and
+  `kappa = (mean(P_i) - sum_j p_j^2) / (1 - sum_j p_j^2)`. It is `nan` when every verdict is the
+  same label (expected agreement 1), and the card says so.
+- **Interval.** A percentile bootstrap over items: each draw gives item `i` a multinomial weight
+  `w_i` (n draws with equal probability), then `mean(P_i)` and `p_j` are the weighted versions
+  (`sum_i w_i P_i / n` and `sum_i w_i c_ij / (n k)`), all draws at once as matrix products.
+  Draws with a single label throughout are undefined; they are dropped and counted in a
+  warning. `bootstrap=0` skips the interval. The seed makes results repeat exactly.
+- **Checks.** Hand-worked values (`tests/test_consistency.py`: four items over three runs give
+  a flip rate of 0.5 and kappa 1/3; the Fleiss textbook table gives 0.467), agreement with
+  `statsmodels.stats.inter_rater.fleiss_kappa` to 1e-12 over random tables, and a plain-loop
+  bootstrap that reproduces the vectorised one. 100,000 items by 5 runs with 1,000 bootstrap
+  draws is timed in `tests/test_performance.py`.
+
 ## How it was checked
 
 - **Hand-worked values** for the point estimate, the interval, the label budget and the

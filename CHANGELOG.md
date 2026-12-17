@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Running judges: the `Judge` protocol and `CallableJudge` (wraps any function), `run_judge()`
+  (several runs per item, resumes from the cache after a failure) and `save_verdicts()`. Judge
+  failures and labels off the scale raise `JudgeError` naming the item and run.
+- A verdict cache (`VerdictCache`, standard-library SQLite, default folder per platform or
+  `JUDGE_CHECKER_CACHE_DIR`), keyed on the judge's id, parameters and fingerprint, the item and
+  the run number.
+- `check_consistency()` and `Consistency`: flip rate (Wilson) and Fleiss' kappa across runs
+  (seeded item bootstrap), from verdicts in memory or a multi-run verdicts file.
 - `correct_pass_rate()` returns a pass rate corrected for the judge's measured sensitivity and
   specificity (Rogan-Gladen), with Lee et al.'s adjusted Wald interval (Eq. 8) or a seeded
   bootstrap, guard rails (Youden's J below `min_youden`, clipping) and `labels_needed()` for

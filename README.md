@@ -8,8 +8,10 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > judge you have already run against human labels on pass/fail, ordinal (for example 1 to 5),
 > nominal and pairwise (A/B/tie) scales, from one annotator or several: `judge-checker validate`
 > writes a judge card (JSON and Markdown). From Python you can also correct a pass rate for the
-> judge's error rate (`correct_pass_rate`, unreleased, no command-line command yet). Running
-> judges and bias probes are planned.
+> judge's error rate (`correct_pass_rate`), run your own judge function with a verdict cache
+> (`run_judge`) and measure how repeatable it is (`check_consistency`); these three are
+> unreleased and have no command-line commands yet. `LLMJudge`, `estimate` and bias probes are
+> planned.
 
 ## Quick start
 
@@ -289,6 +291,67 @@ the fewest). Without a separate test set there is nothing to correct, so it says
   v1.0. How the numbers are computed, and how they were checked, is in
   [docs/methods.md](docs/methods.md). There is no command-line command for this yet.
 
+## Running a judge and checking consistency
+
+A judge that gives different answers to the same question on different runs cannot be trusted
+however well it agrees with humans on average. Wrap any function in `CallableJudge`, run it
+several times per item with `run_judge`, then ask `check_consistency` how often the verdicts
+changed:
+
+```python
+import random
+
+from judge_checker import CallableJudge, check_consistency, load_labels, run_judge, save_verdicts
+
+items = load_labels("examples/corrected_labels.jsonl").items
+
+
+def toy(item, sample_index):
+    """Passes 80% of the time, but the same answer every time for the same item and run."""
+    return "pass" if random.Random(f"{item.id}-{sample_index}").random() < 0.8 else "fail"
+
+
+judge = CallableJudge(toy, id="toy", params={"p_pass": 0.8})
+result = run_judge(judge, items, runs=3, cache=None)
+save_verdicts(result.verdicts, "toy_verdicts.jsonl")
+print(f"{result.n_calls} judge calls, {result.n_cached} from the cache")
+
+c = check_consistency(result.verdicts)
+f, k = c.flip_rate, c.fleiss_kappa
+print(f"{c.n_items} items x {c.runs} runs")
+print(f"flip rate     {f.value:.3f} (95% CI {f.ci_low:.3f} to {f.ci_high:.3f})")
+print(f"Fleiss kappa  {k.value:.3f} (95% CI {k.ci_low:.3f} to {k.ci_high:.3f})")
+```
+
+```text
+900 judge calls, 0 from the cache
+300 items x 3 runs
+flip rate     0.453 (95% CI 0.398 to 0.510)
+Fleiss kappa  0.014 (95% CI -0.054 to 0.083)
+```
+
+The toy judge ignores the item and flips a biased coin, so its verdicts barely agree across runs
+(kappa about 0): 45% of items changed verdict at least once. A stable judge has a flip rate near
+0 and a kappa near 1. The flip rate is the share of items with at least one disagreement
+(Wilson interval); Fleiss' kappa treats each run as a rater (interval: seeded bootstrap over
+items). `c.flipped_ids` lists the first ten items that flipped.
+
+- **Stored verdicts work too.** `check_consistency("toy_verdicts.jsonl")` reads a verdicts file
+  with several rows per item (a `sample_index` column), so verdicts from any tool can be checked.
+  For files with several judges pass `judge_id=`; for ordinal or nominal labels pass `kind=`.
+- **Cache.** With the default `cache="default"`, every judge call is stored in a SQLite file
+  (macOS `~/Library/Caches/judge-checker`, Linux `$XDG_CACHE_HOME` or `~/.cache/judge-checker`,
+  Windows `%LOCALAPPDATA%/judge-checker/Cache`; override with `JUDGE_CHECKER_CACHE_DIR`, or pass
+  a `VerdictCache(path)`). The key covers the judge's id, parameters and fingerprint, the item's
+  content and the run number. If a run fails halfway, running it again continues from the
+  finished verdicts. `cache=None` turns the cache off.
+- **What the fingerprint cannot see.** `CallableJudge` fingerprints the function's source, so
+  editing it makes new calls. It cannot see values captured in closures, or things read from
+  files or the network: put those in `params=` or set `cache_key=` yourself (for example a
+  prompt version), otherwise old verdicts may be served after the change.
+- `LLMJudge` (prompt template and model via LiteLLM), YAML configuration and the `estimate`
+  command are not built yet.
+
 ## What is measured
 
 **Binary (pass/fail):** percent agreement (reported, but flagged as not chance-corrected),
@@ -340,7 +403,7 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-- Running judges (LLM) and consistency checks
+- `LLMJudge` (LiteLLM, YAML configuration)
 - `judge-checker estimate` (command-line corrected pass rates) and a corrected pass rate on the judge card
 - Bias probes (position, length, self-preference)
 - Adapters for Inspect, DeepEval, Promptfoo and MLflow
