@@ -4,10 +4,18 @@ Validate an LLM judge's existing verdicts against human labels and get a judge c
 """
 
 from judge_checker._version import __version__
-from judge_checker.api import correct_pass_rate, validate
+from judge_checker.api import check_consistency, correct_pass_rate, validate
 from judge_checker.card import GateResult, JudgeCard
-from judge_checker.errors import InputError
+from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import align_verdicts, load_labels, load_verdicts
+from judge_checker.judges import (
+    CallableJudge,
+    Judge,
+    RunResult,
+    VerdictCache,
+    run_judge,
+    save_verdicts,
+)
 from judge_checker.models import Estimate, Item, LabelSet, Verdict
 from judge_checker.stats.agreement import (
     BinaryAgreement,
@@ -16,9 +24,19 @@ from judge_checker.stats.agreement import (
     confusion_matrix,
 )
 from judge_checker.stats.categorical import CategoricalAgreement, categorical_agreement
+from judge_checker.stats.consistency import Consistency
 from judge_checker.stats.correction import CorrectedPassRate, LabelBudget
 
 __all__ = [
+    "CallableJudge",
+    "Consistency",
+    "Judge",
+    "JudgeError",
+    "RunResult",
+    "VerdictCache",
+    "check_consistency",
+    "run_judge",
+    "save_verdicts",
     "CategoricalAgreement",
     "CorrectedPassRate",
     "LabelBudget",

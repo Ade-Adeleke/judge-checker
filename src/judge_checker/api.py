@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,13 @@ from numpy.typing import NDArray
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
-from judge_checker.io import align_verdicts, category_names, load_labels, load_verdicts
+from judge_checker.io import (
+    align_verdicts,
+    category_names,
+    load_labels,
+    load_verdicts,
+    parse_label,
+)
 from judge_checker.models import LabelSet, Verdict
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
@@ -21,12 +28,13 @@ from judge_checker.stats.categorical import (
     categorical_agreement,
     infer_levels,
 )
+from judge_checker.stats.consistency import Consistency, consistency
 from judge_checker.stats.correction import CorrectedPassRate, corrected_pass_rate
 from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
 
-__all__ = ["correct_pass_rate", "validate"]
+__all__ = ["check_consistency", "correct_pass_rate", "validate"]
 
 
 def _pick_judge(
@@ -470,3 +478,53 @@ def correct_pass_rate(
     )
     result.warnings = [*warnings, *result.warnings]
     return result
+
+
+def check_consistency(
+    verdicts: str | os.PathLike[str] | Sequence[Verdict],
+    *,
+    kind: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary",
+    judge_id: str | None = None,
+    ci: float = 0.95,
+    bootstrap: int = 1000,
+    seed: int = 0,
+) -> Consistency:
+    """Measure how repeatable a judge is from several verdicts per item.
+
+    ``verdicts`` is a list of :class:`Verdict` (for example ``run_judge(...).verdicts``) or the
+    path of a verdicts file with a ``sample_index`` column. Returns the flip rate and Fleiss'
+    kappa across runs with intervals (see :func:`judge_checker.stats.consistency.consistency`).
+
+    Raises
+    ------
+    InputError
+        For a ``ci`` outside (0, 1), a file with several judges and no ``judge_id``, or too
+        few runs or items.
+
+    Examples
+    --------
+    >>> from judge_checker import Verdict
+    >>> v = [Verdict(item_id=i, label=l, sample_index=s, judge_id="j")
+    ...      for i, ls in {"a": [1, 1], "b": [1, 0], "c": [0, 0]}.items()
+    ...      for s, l in enumerate(ls)]
+    >>> check_consistency(v, bootstrap=0).flip_rate.value
+    0.3333333333333333
+    """
+    if not 0.0 < ci < 1.0:
+        raise InputError(f"ci={ci!r} must be between 0 and 1, for example ci=0.95")
+    if isinstance(verdicts, str | os.PathLike):
+        name = Path(verdicts).name
+        loaded = load_verdicts(verdicts, kind=kind)
+        judge_id, chosen = _pick_judge(loaded, judge_id, name)
+    else:
+        chosen = [
+            v.model_copy(
+                update={
+                    "label": parse_label(
+                        kind, v.label, where=f"item {v.item_id!r} (sample {v.sample_index})"
+                    )
+                }
+            )
+            for v in verdicts
+        ]
+    return consistency(chosen, level=ci, bootstrap=bootstrap, seed=seed, judge_id=judge_id)

@@ -9,3 +9,13 @@ class InputError(ValueError):
     >>> str(InputError("labels.jsonl line 3: bad label"))
     'labels.jsonl line 3: bad label'
     """
+
+
+class JudgeError(RuntimeError):
+    """A judge could not return a valid verdict; the message names the judge, item and sample.
+
+    Examples
+    --------
+    >>> str(JudgeError("judge 'j' failed on item 'a' (sample 0): boom"))
+    "judge 'j' failed on item 'a' (sample 0): boom"
+    """
