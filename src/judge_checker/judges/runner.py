@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from judge_checker.errors import InputError, JudgeError
+from judge_checker.errors import CallLimitError, InputError, JudgeError
 from judge_checker.io import parse_label
 from judge_checker.judges.base import Judge
 from judge_checker.judges.cache import VerdictCache, make_key
@@ -147,6 +147,21 @@ def run_judge(
         now = _counter(judge)
         return n_calls if now is None or start_counter is None else now - start_counter
 
+    def stopped() -> JudgeError:
+        advice = (
+            f"; {len(verdicts)} verdicts so far are saved in the cache, so running "
+            "again with a higher max_calls continues from here"
+            if store is not None
+            else "; raise max_calls to finish the run"
+        )
+        return JudgeError(f"stopped after {spent()} judge calls (max_calls={max_calls}){advice}")
+
+    # A judge that counts its own calls (LLMJudge) also stops a retry at the cap.
+    has_ceiling = hasattr(judge, "call_ceiling") and start_counter is not None
+    previous_ceiling = getattr(judge, "call_ceiling", None)
+    if has_ceiling and max_calls is not None and start_counter is not None:
+        judge.call_ceiling = start_counter + max_calls  # type: ignore[attr-defined]
+
     def cache_failed(error: InputError) -> None:
         nonlocal store
         if owned is None:
@@ -173,18 +188,12 @@ def run_judge(
                         n_cached += 1
                         continue
                 if max_calls is not None and spent() >= max_calls:
-                    advice = (
-                        f"; {len(verdicts)} verdicts so far are saved in the cache, so running "
-                        "again with a higher max_calls continues from here"
-                        if store is not None
-                        else "; raise max_calls to finish the run"
-                    )
-                    raise JudgeError(
-                        f"stopped after {spent()} judge calls (max_calls={max_calls}){advice}"
-                    )
+                    raise stopped()
                 try:
                     result = judge(item, sample_index=sample_index)
                     verdict = _normalise(judge, item, sample_index, result, kind)
+                except CallLimitError:
+                    raise stopped() from None
                 except JudgeError as error:
                     raise _with_resume_advice(error, store) from error.__cause__
                 except Exception as error:
@@ -203,6 +212,8 @@ def run_judge(
                     except InputError as error:
                         cache_failed(error)
     finally:
+        if has_ceiling:
+            judge.call_ceiling = previous_ceiling  # type: ignore[attr-defined]
         if owned is not None:
             owned.close()
         elif store is not None:

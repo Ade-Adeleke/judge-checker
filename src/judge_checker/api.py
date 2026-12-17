@@ -549,7 +549,7 @@ def estimate(
     test: str | os.PathLike[str] | None = None,
     *,
     runs: int = 1,
-    scale: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary",
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None = None,
     annotator: str | None = None,
     combine: Literal["majority", "unanimous"] = "majority",
     min_labels: int = 1,
@@ -566,13 +566,14 @@ def estimate(
 ) -> JudgeCard:
     """Run ``judge`` on the labelled items (and ``test`` items) and return one judge card.
 
-    The judge scores every item in ``labels`` (which needs an ``output`` column) ``runs``
-    times; run 0 is compared with the human labels exactly as :func:`validate` does. With
-    ``test`` (a file of items with ``id`` and ``output``, no labels) the judge also scores
+    ``scale`` defaults to the judge's ``kind``; a different ``scale`` is an error, raised before
+    any call. The judge scores every item in ``labels`` (which needs an ``output`` column)
+    ``runs`` times; run 0 is compared with the human labels exactly as :func:`validate` does.
+    With ``test`` (a file of items with ``id`` and ``output``, no labels) the judge also scores
     those once and the card gains the corrected pass rate and the label budget for
-    ``target_half_width`` (binary labels only), computed as :func:`correct_pass_rate` does.
-    With ``runs`` of 2 or more the card gains the consistency section, and
-    ``fail_over_flip_rate`` adds a gate on the flip rate.
+    ``target_half_width`` (binary labels only), computed as :func:`correct_pass_rate` does. With
+    ``runs`` of 2 or more the card gains the consistency section, and ``fail_over_flip_rate``
+    adds a gate on the flip rate.
 
     ``max_calls`` caps the judge calls across both sets together (cached verdicts are
     free); ``cache`` is as for :func:`~judge_checker.run_judge`. ``out_verdicts`` names a
@@ -596,6 +597,16 @@ def estimate(
     """
     if not 0.0 < ci < 1.0:
         raise InputError(f"ci={ci!r} must be between 0 and 1, for example ci=0.95")
+    judge_kind = getattr(judge, "kind", None)
+    if scale is None:
+        scale = (
+            judge_kind if judge_kind in ("binary", "ordinal", "nominal", "pairwise") else "binary"
+        )
+    elif judge_kind is not None and judge_kind != scale:
+        raise InputError(
+            f"the judge {judge.id!r} gives {judge_kind} labels but scale={scale!r}; "
+            f"use scale={judge_kind!r} or change the judge's kind"
+        )
     if test is not None and scale != "binary":
         raise InputError(
             f"scale={scale!r}: the corrected pass rate supports only binary pass/fail labels; "

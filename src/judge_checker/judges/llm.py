@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from judge_checker.errors import InputError, JudgeError
+from judge_checker.errors import CallLimitError, InputError, JudgeError
 from judge_checker.judges.parsing import ReplyError, parse_reply
 from judge_checker.models import Item, Verdict
 
@@ -177,6 +177,7 @@ class LLMJudge:
         self.api_key_env = api_key_env
         self._completion = completion
         self.calls_made = 0
+        self.call_ceiling: int | None = None
         self.params: dict[str, Any] = {
             "model": model,
             "temperature": temperature,
@@ -226,12 +227,16 @@ class LLMJudge:
             kwargs["seed"] = self.seed + sample_index
         problem = ""
         for _ in range(_ATTEMPTS):
+            if self.call_ceiling is not None and self.calls_made >= self.call_ceiling:
+                raise CallLimitError(f"{where}: the call budget is used up")
             self.calls_made += 1
+            failure = None
             try:
                 response = completion(**kwargs)
             except Exception as error:
-                message = self._scrub(f"{type(error).__name__}: {error}")
-                raise JudgeError(f"{where}: the model call failed: {message}") from None
+                failure = self._scrub(f"{type(error).__name__}: {error}")
+            if failure is not None:  # raised outside the handler so no unscrubbed context is kept
+                raise JudgeError(f"{where}: the model call failed: {failure}")
             text = _content(response)
             if not text or not text.strip():
                 problem = "the model returned an empty reply"

@@ -129,8 +129,13 @@ def validate_command(
         ),
     ] = None,
     scale: Annotated[
-        str, typer.Option("--scale", help="Label scale: binary, ordinal, nominal or pairwise.")
-    ] = "binary",
+        str | None,
+        typer.Option(
+            "--scale",
+            help="Label scale: binary, ordinal, nominal or pairwise (default binary; with "
+            "--judge, the judge's kind).",
+        ),
+    ] = None,
     levels: Annotated[
         str | None, typer.Option("--levels", help="Ordinal scale as MIN-MAX, such as 1-5.")
     ] = None,
@@ -203,6 +208,7 @@ def validate_command(
         )  # fmt: skip
         return
     assert verdicts is not None
+    scale = scale or "binary"
     formats = _parse_formats(fmt)
     if scale not in _SCALES:
         _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
@@ -269,7 +275,7 @@ def _live(
     seed: int,
     ci: float,
     bootstrap: int | None,
-    scale: str,
+    scale: str | None,
     annotator: str | None,
     combine: str,
     min_labels: int,
@@ -283,7 +289,7 @@ def _live(
 ) -> None:
     """Run a judge.yaml on the labelled (and test) items and write the card."""
     formats = _parse_formats(fmt)
-    if scale not in _SCALES:
+    if scale is not None and scale not in _SCALES:
         _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
     if combine not in ("majority", "unanimous"):
         _fail(f"unknown --combine {combine!r}; use majority or unanimous")
@@ -300,7 +306,12 @@ def _live(
             cache = None
         elif cache_dir is not None:
             cache = VerdictCache(cache_dir / "verdicts.sqlite")
-        items = load_labels(labels, kind=scale).items
+        if scale is not None and scale != judge.kind:
+            raise InputError(
+                f"the judge {judge.id!r} gives {judge.kind} labels but --scale is {scale}; "
+                f"use --scale {judge.kind} or change kind in {judge_path.name}"
+            )
+        items = load_labels(labels, kind=scale or judge.kind).items
         test_items = load_items(test) if test is not None else []
         before = judge.calls_made
         for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
@@ -366,8 +377,11 @@ def estimate_command(
         int | None, typer.Option("--bootstrap", help="Bootstrap resamples.")
     ] = None,
     scale: Annotated[
-        str, typer.Option("--scale", help="Label scale (correction needs binary).")
-    ] = "binary",
+        str | None,
+        typer.Option(
+            "--scale", help="Label scale (default: the judge's kind; correction needs binary)."
+        ),
+    ] = None,
     annotator: Annotated[
         str | None,
         typer.Option("--annotator", help="Compare with one annotator (default: the consensus)."),

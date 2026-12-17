@@ -221,3 +221,16 @@ def test_key_like_variables_are_scrubbed_without_api_key_env(
     assert result.exit_code == 2
     assert "denied" in result.stderr
     assert "abc-provider-secret-42" not in result.output
+
+
+def test_scale_mismatch_with_the_judge_kind_exits_2_before_any_call(
+    tmp_path: Path, fake: Fake
+) -> None:
+    ordinal = judge_yaml(tmp_path, "kind: ordinal\nlevels: [1, 5]\n", name="ordinal.yaml")
+    for command in ("validate", "estimate"):
+        result = runner.invoke(
+            app, [command, "--labels", LABELS, "--judge", ordinal, "--scale", "binary"]
+        )
+        assert result.exit_code == 2, result.output
+        assert "ordinal" in result.stderr
+    assert fake.calls == 0
