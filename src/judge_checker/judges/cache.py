@@ -155,7 +155,16 @@ class VerdictCache:
         return self._conn
 
     def get(self, key: str) -> Verdict | None:
-        """Return the verdict stored under ``key``, or ``None``."""
+        """Return the verdict stored under ``key``, or ``None``.
+
+        Examples
+        --------
+        >>> import tempfile, pathlib
+        >>> cache = VerdictCache(pathlib.Path(tempfile.mkdtemp()) / "c.sqlite")
+        >>> cache.get("nothing here") is None
+        True
+        >>> cache.close()
+        """
         row = (
             self._connection()
             .execute("SELECT verdict FROM verdicts WHERE key = ?", (key,))
@@ -169,7 +178,17 @@ class VerdictCache:
             return None  # an unreadable entry is a miss; the next put replaces it
 
     def put(self, key: str, verdict: Verdict) -> None:
-        """Store ``verdict`` under ``key``, replacing any earlier entry."""
+        """Store ``verdict`` under ``key``, replacing any earlier entry.
+
+        Examples
+        --------
+        >>> import tempfile, pathlib
+        >>> cache = VerdictCache(pathlib.Path(tempfile.mkdtemp()) / "c.sqlite")
+        >>> cache.put("k", Verdict(item_id="a", label=0, judge_id="j"))
+        >>> cache.get("k").label
+        0
+        >>> cache.close()
+        """
         conn = self._connection()
         conn.execute(
             "INSERT OR REPLACE INTO verdicts (key, verdict, created) VALUES (?, ?, ?)",
@@ -180,13 +199,30 @@ class VerdictCache:
             self.flush()
 
     def flush(self) -> None:
-        """Write pending entries to disk now."""
+        """Write pending entries to disk now.
+
+        Examples
+        --------
+        >>> import tempfile, pathlib
+        >>> cache = VerdictCache(pathlib.Path(tempfile.mkdtemp()) / "c.sqlite")
+        >>> cache.put("k", Verdict(item_id="a", label=1, judge_id="j"))
+        >>> cache.flush()
+        >>> cache.close()
+        """
         if self._conn is not None:
             self._conn.commit()
             self._pending = 0
 
     def close(self) -> None:
-        """Write pending entries and close the file (safe to call twice)."""
+        """Write pending entries and close the file (safe to call twice).
+
+        Examples
+        --------
+        >>> import tempfile, pathlib
+        >>> cache = VerdictCache(pathlib.Path(tempfile.mkdtemp()) / "c.sqlite")
+        >>> cache.close()
+        >>> cache.close()
+        """
         if self._conn is not None:
             self._conn.commit()
             self._conn.close()
