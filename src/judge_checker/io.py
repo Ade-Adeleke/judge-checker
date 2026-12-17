@@ -205,6 +205,31 @@ def _parse_label(kind: str, value: object, where: str) -> int | str | None:
     return parse_nominal_label(value, where=where)
 
 
+def parse_label(kind: str, value: object, *, where: str) -> int | str:
+    """Normalise one label for a scale (``binary``, ``ordinal``, ``nominal`` or ``pairwise``).
+
+    The rules are those of :func:`load_verdicts`. Unlike the file readers, a missing value
+    (``None`` or blank) is an error, because a judge must return a label.
+
+    Raises
+    ------
+    InputError
+        For an unknown ``kind``, a missing label or one that is not on the scale.
+
+    Examples
+    --------
+    >>> parse_label("binary", "Pass", where="item 'a'")
+    1
+    >>> parse_label("ordinal", "4", where="item 'a'")
+    4
+    """
+    _check_kind(kind)
+    parsed = _parse_label(kind, value, where)
+    if parsed is None:
+        raise InputError(f"{where}: a label is required, but the value was {value!r}")
+    return parsed
+
+
 def _encode(
     parsed: list[list[int | str | None]], kind: str
 ) -> tuple[NDArray[np.float64], list[str]]:
