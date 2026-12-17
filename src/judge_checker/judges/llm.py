@@ -26,6 +26,8 @@ _KINDS = ("binary", "ordinal", "nominal", "pairwise")
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _FIELDS = ("input", "output", "output_b", "reference")
 _ATTEMPTS = 2  # one retry for an empty or unreadable reply
+_SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
+_MIN_SECRET = 8
 
 
 def placeholders(template: str) -> set[str]:
@@ -93,25 +95,27 @@ def _content(response: Any) -> str | None:
 class LLMJudge:
     """A judge that asks a model through LiteLLM and reads the verdict from its reply.
 
-    ``prompt`` uses ``{{input}}``, ``{{output}}``, ``{{reference}}`` and (pairwise only)
-    ``{{output_b}}``. The provider seed for run ``n`` is ``seed + n``, so repeated runs are
-    not forced to be identical. An empty or unreadable reply is asked again once, then raises
-    :class:`JudgeError`. The API key is read by LiteLLM from the environment; ``api_key_env``
-    names the variable so a missing key is caught early and its value is scrubbed from errors.
-    The key is never stored on the judge, in the cache or in a card.
+        ``prompt`` uses ``{{input}}``, ``{{output}}``, ``{{reference}}`` and (pairwise only)
+        ``{{output_b}}``. The provider seed for run ``n`` is ``seed + n``, so repeated runs are
+        not forced to be identical. An empty or unreadable reply is asked again once, then raises
+        :class:`JudgeError`. The API key is read by LiteLLM from the environment; ``api_key_env``
+        names the variable so a missing key is caught early. Its value, and the value of any
+    environment variable whose name ends in KEY, TOKEN, SECRET or PASSWORD, is scrubbed from
+    error messages.
+        The key is never stored on the judge, in the cache or in a card.
 
-    ``calls_made`` counts every call to the model, retries included; ``run_judge``'s
-    ``max_calls`` charges by it.
+        ``calls_made`` counts every call to the model, retries included; ``run_judge``'s
+        ``max_calls`` charges by it.
 
-    The cache fingerprint covers the model, prompt, kind, levels, labels and ``parse``;
-    ``params`` (also in the cache key) holds the model, temperature, seed and max_tokens.
+        The cache fingerprint covers the model, prompt, kind, levels, labels and ``parse``;
+        ``params`` (also in the cache key) holds the model, temperature, seed and max_tokens.
 
     Examples
     --------
-    >>> fake = lambda **kw: {"choices": [{"message": {"content": "Verdict: pass"}}]}
-    >>> judge = LLMJudge(id="demo", model="any", prompt="Is {{output}} right?", completion=fake)
-    >>> judge(Item(id="a", output="4")).label
-    1
+        >>> fake = lambda **kw: {"choices": [{"message": {"content": "Verdict: pass"}}]}
+        >>> judge = LLMJudge(id="demo", model="any", prompt="Is {{output}} right?", completion=fake)
+        >>> judge(Item(id="a", output="4")).label
+        1
     """
 
     def __init__(
@@ -193,8 +197,17 @@ class LLMJudge:
         self.fingerprint: str | None = hashlib.sha256(material.encode()).hexdigest()
 
     def _scrub(self, text: str) -> str:
-        secret = os.environ.get(self.api_key_env) if self.api_key_env else None
-        return text.replace(secret, "[redacted]") if secret else text
+        """Remove the API key, and any key-like environment value, from ``text``."""
+        secrets = {
+            value
+            for name, value in os.environ.items()
+            if len(value) >= _MIN_SECRET and _SECRET_NAME.search(name)
+        }
+        if self.api_key_env and os.environ.get(self.api_key_env):
+            secrets.add(os.environ[self.api_key_env])
+        for secret in sorted(secrets, key=len, reverse=True):
+            text = text.replace(secret, "[redacted]")
+        return text
 
     def __call__(self, item: Item, *, sample_index: int = 0) -> Verdict:
         """Ask the model about ``item`` (run ``sample_index``) and return the verdict."""

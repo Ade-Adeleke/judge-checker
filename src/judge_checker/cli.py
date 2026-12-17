@@ -1,4 +1,4 @@
-"""Command-line interface: ``judge-checker validate``."""
+"""Command-line interface: ``judge-checker validate``, ``estimate`` and ``example``."""
 
 from __future__ import annotations
 
@@ -11,8 +11,13 @@ import typer
 
 from judge_checker._example_data import EXAMPLE_FILES, example_source
 from judge_checker._version import __version__
-from judge_checker.api import validate
-from judge_checker.errors import InputError
+from judge_checker.api import estimate, validate
+from judge_checker.card import JudgeCard
+from judge_checker.errors import InputError, JudgeError
+from judge_checker.io import load_items, load_labels
+from judge_checker.judges.cache import VerdictCache
+from judge_checker.judges.config import load_judge
+from judge_checker.judges.runner import plan_calls
 
 app = typer.Typer(
     add_completion=False,
@@ -107,7 +112,9 @@ def example_command(
 @app.command("validate")
 def validate_command(
     labels: Annotated[Path, typer.Option("--labels", help="Human labels (.jsonl or .csv).")],
-    verdicts: Annotated[Path, typer.Option("--verdicts", help="Judge verdicts (.jsonl or .csv).")],
+    verdicts: Annotated[
+        Path | None, typer.Option("--verdicts", help="Judge verdicts (.jsonl or .csv).")
+    ] = None,
     out: Annotated[
         Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
     ] = None,
@@ -150,11 +157,52 @@ def validate_command(
             help="Exit 1 if kappa (quadratic weighted for ordinal) is below this.",
         ),
     ] = None,
+    judge: Annotated[
+        Path | None,
+        typer.Option("--judge", help="Run the LLM judge in this judge.yaml instead of --verdicts."),
+    ] = None,
+    runs: Annotated[int, typer.Option("--runs", help="Runs per item (with --judge).")] = 1,
+    max_calls: Annotated[
+        int | None, typer.Option("--max-calls", help="Stop before making more model calls.")
+    ] = None,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Do not read or write the verdict cache.")
+    ] = False,
+    cache_dir: Annotated[
+        Path | None, typer.Option("--cache-dir", help="Folder for the verdict cache.")
+    ] = None,
+    fail_over_flip_rate: Annotated[
+        float | None,
+        typer.Option("--fail-over-flip-rate", help="Exit 1 if the flip rate is above this."),
+    ] = None,
 ) -> None:
-    """Compare a judge's existing verdicts with human labels and write a judge card.
+    """Compare a judge with human labels and write a judge card.
 
+    Give the judge's existing verdicts with --verdicts, or run an LLM judge with --judge.
     Exit codes: 0 ok, 1 a gate failed, 2 usage or input error.
     """
+    if verdicts is not None and judge is not None:
+        _fail("give --verdicts or --judge, not both")
+    if verdicts is None and judge is None:
+        _fail("give the judge's verdicts with --verdicts, or a judge.yaml to run with --judge")
+    if judge is None and (
+        runs != 1
+        or max_calls is not None
+        or no_cache
+        or cache_dir is not None
+        or fail_over_flip_rate is not None
+    ):
+        _fail("--runs, --max-calls, --no-cache, --cache-dir and --fail-over-flip-rate need --judge")
+    if judge is not None:
+        _live(
+            labels=labels, judge_path=judge, test=None, runs=runs, out=out, fmt=fmt, seed=seed,
+            ci=ci, bootstrap=bootstrap, scale=scale, annotator=annotator, combine=combine,
+            min_labels=min_labels, max_calls=max_calls, no_cache=no_cache, cache_dir=cache_dir,
+            min_youden=0.2, target_half_width=0.05, fail_under_kappa=fail_under_kappa,
+            fail_over_flip_rate=fail_over_flip_rate,
+        )  # fmt: skip
+        return
+    assert verdicts is not None
     formats = _parse_formats(fmt)
     if scale not in _SCALES:
         _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
@@ -178,25 +226,191 @@ def validate_command(
             seed=seed,
             fail_under_kappa=fail_under_kappa,
         )
-        rendered = {"json": card.to_json, "md": card.to_markdown}
-        if out is None:
-            typer.echo(rendered[formats[0]](), nl=False)
-        else:
-            try:
-                out.mkdir(parents=True, exist_ok=True)
-                for name in formats:
-                    path = out / _FORMATS[name]
-                    path.write_text(rendered[name](), encoding="utf-8")
-                    typer.echo(f"Wrote {path}", err=True)
-            except OSError as exc:
-                raise InputError(f"cannot write to --out {out}: {exc.strerror or exc}") from exc
+        _write(card, out, formats)
     except InputError as exc:
         _fail(str(exc))
     except Exception as exc:  # exit code 1 is reserved for failed gates
         _fail(f"unexpected {type(exc).__name__}: {exc}")
+    _check_gates(card)
+
+
+def _write(card: JudgeCard, out: Path | None, formats: list[str]) -> None:
+    rendered = {"json": card.to_json, "md": card.to_markdown}
+    if out is None:
+        typer.echo(rendered[formats[0]](), nl=False)
+        return
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        for name in formats:
+            path = out / _FORMATS[name]
+            path.write_text(rendered[name](), encoding="utf-8")
+            typer.echo(f"Wrote {path}", err=True)
+    except OSError as exc:
+        raise InputError(f"cannot write to --out {out}: {exc.strerror or exc}") from exc
+
+
+def _check_gates(card: JudgeCard) -> None:
     for gate in card.gates:
         if not gate.passed:
             observed = "undefined" if math.isnan(gate.value) else f"{gate.value:.3f}"
             typer.echo(f"Gate failed: {gate.name} (observed {observed})", err=True)
     if not card.gates_passed:
         raise typer.Exit(1)
+
+
+def _live(
+    *,
+    labels: Path,
+    judge_path: Path,
+    test: Path | None,
+    runs: int,
+    out: Path | None,
+    fmt: str,
+    seed: int,
+    ci: float,
+    bootstrap: int | None,
+    scale: str,
+    annotator: str | None,
+    combine: str,
+    min_labels: int,
+    max_calls: int | None,
+    no_cache: bool,
+    cache_dir: Path | None,
+    min_youden: float,
+    target_half_width: float,
+    fail_under_kappa: float | None,
+    fail_over_flip_rate: float | None,
+) -> None:
+    """Run a judge.yaml on the labelled (and test) items and write the card."""
+    formats = _parse_formats(fmt)
+    if scale not in _SCALES:
+        _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
+    if combine not in ("majority", "unanimous"):
+        _fail(f"unknown --combine {combine!r}; use majority or unanimous")
+    if out is None and len(formats) > 1:
+        _fail("several formats need --out DIR; or choose one with --format json|md")
+    if no_cache and cache_dir is not None:
+        _fail("give --no-cache or --cache-dir, not both")
+    if runs < 1:
+        _fail(f"--runs {runs} must be at least 1")
+    cache: VerdictCache | None | str = "default"
+    try:
+        judge = load_judge(judge_path)
+        if no_cache:
+            cache = None
+        elif cache_dir is not None:
+            cache = VerdictCache(cache_dir / "verdicts.sqlite")
+        items = load_labels(labels, kind=scale).items
+        test_items = load_items(test) if test is not None else []
+        before = judge.calls_made
+        for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
+            if these:
+                total, cached = plan_calls(judge, these, runs=n_runs, cache=cache)  # type: ignore[arg-type]
+                typer.echo(
+                    f"judge {judge.id} ({judge.model}), {what} items: up to {total} calls "
+                    f"({cached} cached)",
+                    err=True,
+                )
+        try:
+            card = estimate(
+                labels,
+                judge,
+                test,
+                runs=runs,
+                scale=scale,  # type: ignore[arg-type]
+                annotator=annotator,
+                combine=combine,  # type: ignore[arg-type]
+                min_labels=min_labels,
+                ci=ci,
+                bootstrap=bootstrap,
+                seed=seed,
+                min_youden=min_youden,
+                target_half_width=target_half_width,
+                max_calls=max_calls,
+                cache=cache,  # type: ignore[arg-type]
+                fail_under_kappa=fail_under_kappa,
+                fail_over_flip_rate=fail_over_flip_rate,
+            )
+        finally:
+            typer.echo(f"made {judge.calls_made - before} model calls", err=True)
+            if isinstance(cache, VerdictCache):
+                cache.close()
+        _write(card, out, formats)
+    except (InputError, JudgeError) as exc:
+        _fail(str(exc))
+    except typer.Exit:
+        raise
+    except Exception as exc:  # exit code 1 is reserved for failed gates
+        _fail(f"unexpected {type(exc).__name__}: {exc}")
+    _check_gates(card)
+
+
+@app.command("estimate")
+def estimate_command(
+    labels: Annotated[
+        Path, typer.Option("--labels", help="Human labels with item text (.jsonl or .csv).")
+    ],
+    judge: Annotated[Path, typer.Option("--judge", help="The judge.yaml to run.")],
+    test: Annotated[
+        Path | None,
+        typer.Option("--test", help="Items to estimate the pass rate on (id, output; no labels)."),
+    ] = None,
+    runs: Annotated[int, typer.Option("--runs", help="Runs per labelled item.")] = 1,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+    ] = None,
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    seed: Annotated[int, typer.Option("--seed", help="Seed for the bootstrap.")] = 0,
+    ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
+    bootstrap: Annotated[
+        int | None, typer.Option("--bootstrap", help="Bootstrap resamples.")
+    ] = None,
+    scale: Annotated[
+        str, typer.Option("--scale", help="Label scale (correction needs binary).")
+    ] = "binary",
+    annotator: Annotated[
+        str | None,
+        typer.Option("--annotator", help="Compare with one annotator (default: the consensus)."),
+    ] = None,
+    combine: Annotated[
+        str, typer.Option("--combine", help="majority or unanimous, for several annotators.")
+    ] = "majority",
+    min_labels: Annotated[
+        int, typer.Option("--min-labels", help="Exclude items with fewer labels than this.")
+    ] = 1,
+    max_calls: Annotated[
+        int | None, typer.Option("--max-calls", help="Stop before making more model calls.")
+    ] = None,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Do not read or write the verdict cache.")
+    ] = False,
+    cache_dir: Annotated[
+        Path | None, typer.Option("--cache-dir", help="Folder for the verdict cache.")
+    ] = None,
+    min_youden: Annotated[
+        float,
+        typer.Option("--min-youden", help="Below this Youden's J the estimate is unreliable."),
+    ] = 0.2,
+    target_half_width: Annotated[
+        float,
+        typer.Option("--target-half-width", help="Half-width the label budget aims for."),
+    ] = 0.05,
+    fail_under_kappa: Annotated[
+        float | None, typer.Option("--fail-under-kappa", help="Exit 1 if kappa is below this.")
+    ] = None,
+    fail_over_flip_rate: Annotated[
+        float | None,
+        typer.Option("--fail-over-flip-rate", help="Exit 1 if the flip rate is above this."),
+    ] = None,
+) -> None:
+    """Run an LLM judge, check it against human labels and correct its pass rate on --test.
+
+    Exit codes: 0 ok, 1 a gate failed, 2 usage, input or judge error (including --max-calls).
+    """
+    _live(
+        labels=labels, judge_path=judge, test=test, runs=runs, out=out, fmt=fmt, seed=seed,
+        ci=ci, bootstrap=bootstrap, scale=scale, annotator=annotator, combine=combine,
+        min_labels=min_labels, max_calls=max_calls, no_cache=no_cache, cache_dir=cache_dir,
+        min_youden=min_youden, target_half_width=target_half_width,
+        fail_under_kappa=fail_under_kappa, fail_over_flip_rate=fail_over_flip_rate,
+    )  # fmt: skip

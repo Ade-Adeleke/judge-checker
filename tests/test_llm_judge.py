@@ -182,3 +182,11 @@ def test_calls_made_counts_every_provider_call() -> None:
     judge = make(FakeCompletion("hmm", "pass"))
     judge(ITEM)
     assert judge.calls_made == 2
+
+
+def test_key_like_environment_values_are_scrubbed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OTHER_PROVIDER_API_KEY", "zz-provider-secret-9")
+    fake = FakeCompletion(RuntimeError("denied zz-provider-secret-9"))
+    with pytest.raises(JudgeError) as info:
+        make(fake)(ITEM)
+    assert "zz-provider-secret-9" not in str(info.value) and "denied" in str(info.value)
