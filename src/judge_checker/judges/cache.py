@@ -75,7 +75,7 @@ def make_key(judge: Judge, item: Item, sample_index: int) -> str | None:
 
     Examples
     --------
-    >>> from judge_checker import CallableJudge
+    >>> from judge_checker.judges import CallableJudge
     >>> judge = CallableJudge(lambda item: 1, id="j", cache_key="v1")
     >>> key = make_key(judge, Item(id="a", output="x"), 0)
     >>> len(key or "")
