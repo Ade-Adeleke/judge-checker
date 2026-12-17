@@ -59,7 +59,7 @@ def run_judge(
     items: Sequence[Item],
     *,
     runs: int = 1,
-    kind: str = "binary",
+    kind: str | None = None,
     cache: VerdictCache | None | Literal["default"] = "default",
 ) -> RunResult:
     """Run ``judge`` ``runs`` times on every item and return the verdicts.
@@ -89,6 +89,9 @@ def run_judge(
     >>> [(v.item_id, v.sample_index, v.label) for v in result.verdicts]
     [('a', 0, 1), ('a', 1, 1), ('b', 0, 0), ('b', 1, 0)]
     """
+    items = list(items)
+    if kind is None:
+        kind = str(getattr(judge, "kind", "binary"))
     if runs < 1:
         raise InputError(f"runs={runs!r} must be at least 1")
     if kind not in _KINDS:
@@ -113,15 +116,32 @@ def run_judge(
         store = cache
     verdicts: list[Verdict] = []
     n_calls = n_cached = 0
+
+    def cache_failed(error: InputError) -> None:
+        nonlocal store
+        if owned is None:
+            raise error
+        warnings.warn(f"{error}; continuing without a cache", UserWarning, stacklevel=3)
+        store = None
+
     try:
         for item in items:
             for sample_index in range(runs):
                 key = make_key(judge, item, sample_index) if store is not None else None
-                hit = store.get(key) if store is not None and key is not None else None
+                hit = None
+                if store is not None and key is not None:
+                    try:
+                        hit = store.get(key)
+                    except InputError as error:
+                        cache_failed(error)
                 if hit is not None:
-                    verdicts.append(hit)
-                    n_cached += 1
-                    continue
+                    try:
+                        verdicts.append(_normalise(judge, item, sample_index, hit, kind))
+                    except JudgeError:
+                        pass  # an entry that no longer fits the scale is a miss
+                    else:
+                        n_cached += 1
+                        continue
                 try:
                     result = judge(item, sample_index=sample_index)
                     verdict = _normalise(judge, item, sample_index, result, kind)
@@ -138,7 +158,10 @@ def run_judge(
                 n_calls += 1
                 verdicts.append(verdict)
                 if store is not None and key is not None:
-                    store.put(key, verdict)
+                    try:
+                        store.put(key, verdict)
+                    except InputError as error:
+                        cache_failed(error)
     finally:
         if owned is not None:
             owned.close()

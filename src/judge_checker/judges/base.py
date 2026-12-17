@@ -39,6 +39,12 @@ class Judge(Protocol):
         ...
 
 
+def _code_material(code: Any) -> str:
+    """Describe a code object without memory addresses, descending into nested code."""
+    consts = [_code_material(c) if hasattr(c, "co_code") else repr(c) for c in code.co_consts]
+    return repr((code.co_code, consts, code.co_names))
+
+
 def _fingerprint(fn: Callable[..., object], cache_key: str | None) -> str | None:
     """Return what the cache should add to its key so editing ``fn`` invalidates entries."""
     if cache_key is not None:
@@ -49,7 +55,8 @@ def _fingerprint(fn: Callable[..., object], cache_key: str | None) -> str | None
         code = getattr(fn, "__code__", None)
         if code is None:
             return None
-        material = repr((code.co_code, code.co_consts, code.co_names))
+        defaults = repr(getattr(fn, "__defaults__", None))
+        material = _code_material(code) + defaults
     else:
         material = source
     name = getattr(fn, "__qualname__", "")

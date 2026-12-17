@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
 - A verdict cache (`VerdictCache`, standard-library SQLite, default folder per platform or
   `JUDGE_CHECKER_CACHE_DIR`), keyed on the judge's id, parameters and fingerprint, the item and
   the run number.
+- The cache commits every verdict (write-ahead logging), so several processes can share it, and
+  a failing cache warns and continues (default cache) or raises `InputError` (explicit one).
 - `check_consistency()` and `Consistency`: flip rate (Wilson) and Fleiss' kappa across runs
   (seeded item bootstrap), from verdicts in memory or a multi-run verdicts file.
 - `correct_pass_rate()` returns a pass rate corrected for the judge's measured sensitivity and

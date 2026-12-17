@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -21,7 +22,6 @@ from judge_checker.models import Item, Verdict
 __all__ = ["VerdictCache", "default_cache_dir", "make_key"]
 
 _KEY_VERSION = 1
-_COMMIT_EVERY = 500
 
 
 def default_cache_dir() -> Path:
@@ -96,6 +96,7 @@ def make_key(judge: Judge, item: Item, sample_index: int) -> str | None:
         {
             "version": _KEY_VERSION,
             "judge": judge.id,
+            "kind": getattr(judge, "kind", "binary"),
             "fingerprint": fingerprint,
             "params": params,
             "item": item_data,
@@ -109,8 +110,9 @@ def make_key(judge: Judge, item: Item, sample_index: int) -> str | None:
 class VerdictCache:
     """A SQLite file of judge verdicts keyed by :func:`make_key`.
 
-    Writes are committed every 500 puts and on :meth:`flush` and :meth:`close`, so a crash
-    loses at most the last batch.
+    Every put is committed straight away (the file uses write-ahead logging), so a crash loses
+    nothing and several processes can share one file. Any SQLite failure while reading or
+    writing is raised as :class:`InputError`.
 
     Examples
     --------
@@ -124,11 +126,11 @@ class VerdictCache:
     def __init__(self, path: str | os.PathLike[str] | None = None) -> None:
         """Open (or create) the cache file; ``None`` uses the default folder."""
         self.path = Path(path) if path is not None else default_cache_dir() / "verdicts.sqlite"
-        self._pending = 0
         self._conn: sqlite3.Connection | None = None
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(self.path, timeout=10)
+            self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             exists = self._conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='verdicts'"
@@ -149,6 +151,12 @@ class VerdictCache:
                 "without a cache"
             ) from error
 
+    def _failure(self, error: Exception) -> InputError:
+        return InputError(
+            f"the verdict cache at {self.path} failed: {error}; delete it, choose another "
+            "folder with JUDGE_CHECKER_CACHE_DIR, or pass cache=None to run without a cache"
+        )
+
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
             raise InputError(f"the verdict cache at {self.path} is closed")
@@ -165,11 +173,14 @@ class VerdictCache:
         True
         >>> cache.close()
         """
-        row = (
-            self._connection()
-            .execute("SELECT verdict FROM verdicts WHERE key = ?", (key,))
-            .fetchone()
-        )
+        try:
+            row = (
+                self._connection()
+                .execute("SELECT verdict FROM verdicts WHERE key = ?", (key,))
+                .fetchone()
+            )
+        except sqlite3.Error as error:
+            raise self._failure(error) from error
         if row is None:
             return None
         try:
@@ -190,13 +201,14 @@ class VerdictCache:
         >>> cache.close()
         """
         conn = self._connection()
-        conn.execute(
-            "INSERT OR REPLACE INTO verdicts (key, verdict, created) VALUES (?, ?, ?)",
-            (key, verdict.model_dump_json(), time.time()),
-        )
-        self._pending += 1
-        if self._pending >= _COMMIT_EVERY:
-            self.flush()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO verdicts (key, verdict, created) VALUES (?, ?, ?)",
+                (key, verdict.model_dump_json(), time.time()),
+            )
+            conn.commit()
+        except sqlite3.Error as error:
+            raise self._failure(error) from error
 
     def flush(self) -> None:
         """Write pending entries to disk now.
@@ -210,8 +222,10 @@ class VerdictCache:
         >>> cache.close()
         """
         if self._conn is not None:
-            self._conn.commit()
-            self._pending = 0
+            try:
+                self._conn.commit()
+            except sqlite3.Error as error:
+                raise self._failure(error) from error
 
     def close(self) -> None:
         """Write pending entries and close the file (safe to call twice).
@@ -224,14 +238,17 @@ class VerdictCache:
         >>> cache.close()
         """
         if self._conn is not None:
-            self._conn.commit()
-            self._conn.close()
-            self._conn = None
-            self._pending = 0
+            conn, self._conn = self._conn, None
+            with contextlib.suppress(sqlite3.Error):
+                conn.commit()  # nothing is pending: every put already committed
+            conn.close()
 
     def __len__(self) -> int:
         """Return the number of stored verdicts."""
-        row = self._connection().execute("SELECT COUNT(*) FROM verdicts").fetchone()
+        try:
+            row = self._connection().execute("SELECT COUNT(*) FROM verdicts").fetchone()
+        except sqlite3.Error as error:
+            raise self._failure(error) from error
         return int(row[0])
 
     def __enter__(self) -> VerdictCache:

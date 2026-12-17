@@ -14,7 +14,13 @@ from numpy.typing import NDArray
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError
-from judge_checker.io import align_verdicts, category_names, load_labels, load_verdicts
+from judge_checker.io import (
+    align_verdicts,
+    category_names,
+    load_labels,
+    load_verdicts,
+    parse_label,
+)
 from judge_checker.models import LabelSet, Verdict
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
@@ -511,5 +517,14 @@ def check_consistency(
         loaded = load_verdicts(verdicts, kind=kind)
         judge_id, chosen = _pick_judge(loaded, judge_id, name)
     else:
-        chosen = list(verdicts)
+        chosen = [
+            v.model_copy(
+                update={
+                    "label": parse_label(
+                        kind, v.label, where=f"item {v.item_id!r} (sample {v.sample_index})"
+                    )
+                }
+            )
+            for v in verdicts
+        ]
     return consistency(chosen, level=ci, bootstrap=bootstrap, seed=seed, judge_id=judge_id)

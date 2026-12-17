@@ -91,7 +91,7 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
   number of runs giving item `i` label `j`, per-item agreement is
   `P_i = (sum_j c_ij^2 - k) / (k (k - 1))`, `p_j` is the overall share of label `j`, and
   `kappa = (mean(P_i) - sum_j p_j^2) / (1 - sum_j p_j^2)`. It is `nan` when every verdict is the
-  same label (expected agreement 1), and the card says so.
+  same label (expected agreement 1), and `Consistency.warnings` says so.
 - **Interval.** A percentile bootstrap over items: each draw gives item `i` a multinomial weight
   `w_i` (n draws with equal probability), then `mean(P_i)` and `p_j` are the weighted versions
   (`sum_i w_i P_i / n` and `sum_i w_i c_ij / (n k)`), all draws at once as matrix products.
