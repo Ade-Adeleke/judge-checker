@@ -79,6 +79,89 @@ def _categorical_parts(
     return n, a.n_excluded, rows, matrix
 
 
+def _settings_lines(card: JudgeCard) -> list[str]:
+    s = card.judge_settings
+    if not s:
+        return []
+    seed = "none" if s.get("seed") is None else _text(str(s["seed"]))
+    return [
+        f"- Judge: model {_text(str(s.get('model')))}, temperature {s.get('temperature')}, "
+        f"seed {seed}"
+    ]
+
+
+def _corrected_lines(card: JudgeCard, level: str) -> list[str]:
+    c = card.corrected_pass_rate
+    if c is None:
+        return []
+    rows = [
+        ("Corrected pass rate", c.corrected),
+        ("Judge's raw pass rate", c.raw_pass_rate),
+        ("Sensitivity (judge passes what humans pass)", c.sensitivity),
+        ("Specificity (judge fails what humans fail)", c.specificity),
+    ]
+    lines = [
+        "",
+        "## Corrected pass rate",
+        "",
+        f"| Statistic | Estimate | {level} CI | n |",
+        "|---|---|---|---|",
+    ]
+    lines += [f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |" for name, e in rows]
+    lines += [
+        "",
+        f"- Youden's J: {_number(c.youden_j)} (minimum for a reliable estimate: "
+        f"{_number(c.min_youden)})",
+        f"- Reliable: {'yes' if c.reliable else 'no'}"
+        + ("; the estimate was clipped to the range 0 to 1" if c.clipped else ""),
+        f"- Corrected interval method: {_text(c.corrected.method)}",
+    ]
+    b = card.label_budget
+    if b is not None:
+        if b.attainable:
+            lines.append(
+                f"- Label budget: {b.extra_pass} more human-pass and {b.extra_fail} more "
+                f"human-fail labels would bring the half-width to {_number(b.target_half_width)}"
+            )
+        else:
+            lines.append(
+                f"- Label budget: a half-width of {_number(b.target_half_width)} cannot be "
+                f"reached with more labels alone. {_text(b.note)}"
+            )
+    lines += [f"- {_text(w)}" for w in c.warnings]
+    return lines
+
+
+def _consistency_lines(card: JudgeCard, level: str) -> list[str]:
+    k = card.consistency
+    if k is None:
+        return []
+    lines = [
+        "",
+        "## Consistency",
+        "",
+        f"{k.runs} runs of {k.n_items} items"
+        + (f" ({k.n_incomplete} incomplete items left out)" if k.n_incomplete else "")
+        + ".",
+        "",
+        f"| Statistic | Estimate | {level} CI | n |",
+        "|---|---|---|---|",
+    ]
+    lines += [
+        f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |"
+        for name, e in (("Flip rate", k.flip_rate), ("Fleiss' kappa across runs", k.fleiss_kappa))
+    ]
+    if k.flipped_ids:
+        lines += [
+            "",
+            f"Items that flipped (first {len(k.flipped_ids)}): "
+            + ", ".join(_text(i) for i in k.flipped_ids),
+        ]
+    if k.warnings:
+        lines += ["", *(f"- {_text(w)}" for w in k.warnings)]
+    return lines
+
+
 def render_markdown(card: JudgeCard) -> str:
     """Render a judge card as a Markdown report (deterministic, ends with one newline).
 
@@ -131,6 +214,7 @@ def render_markdown(card: JudgeCard) -> str:
         f"- Verdicts: {_text(card.verdicts_file)}",
         f"- Items: {n_used} used of {card.n_items_labelled} labelled{excluded}",
         f"- Intervals: {intervals}",
+        *_settings_lines(card),
         "",
         "## Agreement with human labels",
         "",
@@ -196,6 +280,8 @@ def render_markdown(card: JudgeCard) -> str:
             ]
         if h.warnings:
             lines += [""] + [f"- {_text(w)}" for w in h.warnings]
+    lines += _corrected_lines(card, level)
+    lines += _consistency_lines(card, level)
     if a.warnings:
         lines += ["", "## Warnings", ""] + [f"- {_text(w)}" for w in a.warnings]
     if card.gates:
