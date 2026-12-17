@@ -11,8 +11,10 @@ from judge_checker.io import align_verdicts, load_labels, load_verdicts
 from judge_checker.judges import (
     CallableJudge,
     Judge,
+    LLMJudge,
     RunResult,
     VerdictCache,
+    load_judge,
     run_judge,
     save_verdicts,
 )
@@ -31,6 +33,8 @@ __all__ = [
     "CallableJudge",
     "Consistency",
     "Judge",
+    "LLMJudge",
+    "load_judge",
     "JudgeError",
     "RunResult",
     "VerdictCache",

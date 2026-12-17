@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-llm = ["litellm"]
+llm = ["litellm", "pyyaml"]
 html = ["jinja2"]
 inspect = []
 deepeval = []
@@ -46,6 +46,8 @@ dev = [
   "scikit-learn",
   "statsmodels",
   "krippendorff",
+  "pyyaml",
+  "types-PyYAML",
 ]
 
 [project.scripts]
