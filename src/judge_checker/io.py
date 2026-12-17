@@ -507,6 +507,61 @@ def _load_long(records: list[tuple[int, dict[str, Any]]], name: str, kind: str) 
     )
 
 
+def load_items(path: str | os.PathLike[str]) -> list[Item]:
+    r"""Load items for a judge to score (no labels needed).
+
+    Required columns: ``id`` and ``output``. Optional: ``input``, ``output_b`` and
+    ``reference``; any other column goes into ``Item.metadata``.
+
+    Raises
+    ------
+    InputError
+        For a missing file, a duplicate id, or a row without ``output``, naming the line.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "items.jsonl"
+    >>> _ = path.write_text('{"id": "a", "input": "2+2?", "output": "4"}\n')
+    >>> [(i.id, i.output) for i in load_items(path)]
+    [('a', '4')]
+    """
+    name = Path(path).name
+    records = read_records(path)
+    if not records:
+        raise InputError(f"{name} has no rows; give one item per row with id and output")
+    reserved = {"id", "output", "input", "output_b", "reference"}
+    first_line: dict[str, int] = {}
+    items: list[Item] = []
+    for number, record in records:
+        where = f"{name} line {number}"
+        item_id = _record_id(record, where)
+        if item_id in first_line:
+            raise InputError(
+                f"{where}: duplicate id {item_id!r} (first seen on line {first_line[item_id]}); "
+                "ids must be unique"
+            )
+        first_line[item_id] = number
+        if _is_blank(record.get("output")):
+            raise InputError(f"{where}: 'output' is missing or empty; every item needs one")
+
+        def optional(key: str, record: dict[str, Any] = record) -> str | None:
+            value = record.get(key)
+            return None if _is_blank(value) else str(value)
+
+        items.append(
+            Item(
+                id=item_id,
+                input=optional("input"),
+                output=str(record["output"]),
+                output_b=optional("output_b"),
+                reference=optional("reference"),
+                metadata={k: v for k, v in record.items() if k not in reserved},
+            )
+        )
+    return items
+
+
 def load_verdicts(
     path: str | os.PathLike[str], *, judge_id: str = "judge", kind: str = "binary"
 ) -> list[Verdict]:

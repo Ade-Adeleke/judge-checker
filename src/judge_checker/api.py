@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 import os
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,10 +18,15 @@ from judge_checker.errors import InputError
 from judge_checker.io import (
     align_verdicts,
     category_names,
+    load_items,
     load_labels,
     load_verdicts,
     parse_label,
 )
+from judge_checker.judges.base import Judge
+from judge_checker.judges.cache import VerdictCache
+from judge_checker.judges.llm import LLMJudge
+from judge_checker.judges.runner import run_judge, save_verdicts
 from judge_checker.models import LabelSet, Verdict
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
@@ -34,7 +40,7 @@ from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
 
-__all__ = ["check_consistency", "correct_pass_rate", "validate"]
+__all__ = ["check_consistency", "correct_pass_rate", "estimate", "validate"]
 
 
 def _pick_judge(
@@ -528,3 +534,178 @@ def check_consistency(
             for v in verdicts
         ]
     return consistency(chosen, level=ci, bootstrap=bootstrap, seed=seed, judge_id=judge_id)
+
+
+def _calls(judge: Judge, before: int | None, result_calls: int) -> int:
+    after = getattr(judge, "calls_made", None)
+    if isinstance(after, int) and not isinstance(after, bool) and before is not None:
+        return after - before
+    return result_calls
+
+
+def estimate(
+    labels: str | os.PathLike[str],
+    judge: Judge,
+    test: str | os.PathLike[str] | None = None,
+    *,
+    runs: int = 1,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None = None,
+    annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    ci: float = 0.95,
+    bootstrap: int | None = None,
+    seed: int = 0,
+    min_youden: float = 0.2,
+    target_half_width: float = 0.05,
+    max_calls: int | None = None,
+    cache: VerdictCache | None | Literal["default"] = "default",
+    fail_under_kappa: float | None = None,
+    fail_over_flip_rate: float | None = None,
+    out_verdicts: str | os.PathLike[str] | None = None,
+) -> JudgeCard:
+    """Run ``judge`` on the labelled items (and ``test`` items) and return one judge card.
+
+    ``scale`` defaults to the judge's ``kind``; a different ``scale`` is an error, raised before
+    any call. The judge scores every item in ``labels`` (which needs an ``output`` column)
+    ``runs`` times; run 0 is compared with the human labels exactly as :func:`validate` does.
+    With ``test`` (a file of items with ``id`` and ``output``, no labels) the judge also scores
+    those once and the card gains the corrected pass rate and the label budget for
+    ``target_half_width`` (binary labels only), computed as :func:`correct_pass_rate` does. With
+    ``runs`` of 2 or more the card gains the consistency section, and ``fail_over_flip_rate``
+    adds a gate on the flip rate.
+
+    ``max_calls`` caps the judge calls across both sets together (cached verdicts are
+    free); ``cache`` is as for :func:`~judge_checker.run_judge`. ``out_verdicts`` names a
+    folder to keep the verdicts in (``calibration_verdicts.jsonl``, ``test_verdicts.jsonl``)
+    so they can be reused with ``validate`` and ``correct_pass_rate``.
+
+    Raises
+    ------
+    InputError
+        For problems with the files or arguments.
+    JudgeError
+        If the judge fails on an item or the call cap is reached.
+
+    Examples
+    --------
+    >>> from judge_checker import CallableJudge
+    >>> judge = CallableJudge(lambda item: "pass", id="always-pass")
+    >>> card = estimate("examples/corrected_labels.jsonl", judge, cache=None)
+    >>> card.agreement.percent_agreement.value > 0.5
+    True
+    """
+    if not 0.0 < ci < 1.0:
+        raise InputError(f"ci={ci!r} must be between 0 and 1, for example ci=0.95")
+    judge_kind = getattr(judge, "kind", None)
+    if scale is None:
+        scale = (
+            judge_kind if judge_kind in ("binary", "ordinal", "nominal", "pairwise") else "binary"
+        )
+    elif judge_kind is not None and judge_kind != scale:
+        raise InputError(
+            f"the judge {judge.id!r} gives {judge_kind} labels but scale={scale!r}; "
+            f"use scale={judge_kind!r} or change the judge's kind"
+        )
+    if test is not None and scale != "binary":
+        raise InputError(
+            f"scale={scale!r}: the corrected pass rate supports only binary pass/fail labels; "
+            "leave out the test set or use scale='binary'"
+        )
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        raise InputError(f"runs={runs!r} must be a whole number of at least 1")
+    if fail_over_flip_rate is not None:
+        if runs < 2:
+            raise InputError(
+                "fail_over_flip_rate needs runs of 2 or more: the flip rate compares runs"
+            )
+        if not 0.0 <= fail_over_flip_rate <= 1.0:
+            raise InputError(
+                f"fail_over_flip_rate={fail_over_flip_rate!r} must be a share from 0 to 1"
+            )
+    if not 0.0 < target_half_width < 1.0:
+        raise InputError(
+            f"target_half_width={target_half_width!r} must be between 0 and 1, for example 0.05"
+        )
+    label_set = load_labels(labels, kind=scale)
+    if not label_set.items:
+        raise InputError(
+            f"{Path(labels).name} has no item text for the judge to read; it needs an 'output' "
+            "column (and usually 'input'), one row per item"
+        )
+    test_items = load_items(test) if test is not None else None
+
+    before = getattr(judge, "calls_made", None)
+    calibration = run_judge(
+        judge, label_set.items, runs=runs, kind=scale, cache=cache, max_calls=max_calls
+    )
+    spent = _calls(judge, before if isinstance(before, int) else None, calibration.n_calls)
+    test_run = None
+    if test_items is not None:
+        remaining = None if max_calls is None else max(max_calls - spent, 0)
+        test_run = run_judge(
+            judge, test_items, runs=1, kind=scale, cache=cache, max_calls=remaining
+        )
+
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(out_verdicts) if out_verdicts is not None else Path(scratch)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise InputError(f"cannot write verdicts to {folder}: {error}") from error
+        calibration_path = folder / "calibration_verdicts.jsonl"
+        save_verdicts(calibration.verdicts, calibration_path)
+        card = validate(
+            labels,
+            calibration_path,
+            scale=scale,
+            annotator=annotator,
+            combine=combine,
+            min_labels=min_labels,
+            judge_id=judge.id,
+            ci=ci,
+            bootstrap=bootstrap,
+            seed=seed,
+            fail_under_kappa=fail_under_kappa,
+        )
+        if test_run is not None:
+            test_path = folder / "test_verdicts.jsonl"
+            save_verdicts(test_run.verdicts, test_path)
+            corrected = correct_pass_rate(
+                labels,
+                calibration_path,
+                test_path,
+                annotator=annotator,
+                combine=combine,
+                min_labels=min_labels,
+                judge_id=judge.id,
+                ci=ci,
+                bootstrap=bootstrap or 0,
+                seed=seed,
+                min_youden=min_youden,
+            )
+            card.corrected_pass_rate = corrected
+            card.label_budget = corrected.labels_needed(target_half_width)
+    if runs > 1:
+        card.consistency = check_consistency(
+            calibration.verdicts, kind=scale, ci=ci, bootstrap=bootstrap or 1000, seed=seed
+        )
+        if fail_over_flip_rate is not None:
+            flip = card.consistency.flip_rate.value
+            card.gates.append(
+                GateResult(
+                    name=f"flip_rate <= {fail_over_flip_rate!r}",
+                    threshold=fail_over_flip_rate,
+                    value=flip,
+                    passed=not math.isnan(flip) and flip <= fail_over_flip_rate + _GATE_TOLERANCE,
+                )
+            )
+    if isinstance(judge, LLMJudge):
+        settings: dict[str, Any] = {
+            "model": judge.model,
+            "temperature": judge.temperature,
+            "seed": judge.seed,
+        }
+        card.judge_settings = settings
+    card.verdicts_file = f"live run of {judge.id}"
+    return card

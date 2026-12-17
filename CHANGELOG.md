@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `LLMJudge`: a prompt template and any LiteLLM model, with strict reply parsing (the last line
+  holding a verdict decides; rubric numbers and trailing explanations are ignored; both
+  verdicts or a negated verdict is an error), one retry, provider seed
+  `seed + n` for run `n`, and keys scrubbed from errors. `load_judge()` reads it from a
+  `judge.yaml`. LiteLLM and PyYAML are in the `llm` extra.
+- `judge-checker estimate --labels --judge --test` and `estimate()`: run a judge on the
+  labelled and test items and write one card with agreement, corrected pass rate, label budget
+  and (with `--runs`) consistency. `validate --judge judge.yaml` runs a judge instead of
+  reading `--verdicts`. `load_items()` reads unlabelled items.
+- Cost control: a planned-calls line before any call, `--max-calls` (also `run_judge(...,
+  max_calls=)`, resumable from the cache) and `plan_calls()`, plus `--no-cache` and
+  `--cache-dir`.
+- The judge card gains optional `corrected_pass_rate`, `label_budget`, `consistency` and
+  `judge_settings` sections (left out when absent; `schema_version` stays "1") and a
+  `--fail-over-flip-rate` gate.
 - Running judges: the `Judge` protocol and `CallableJudge` (wraps any function), `run_judge()`
   (several runs per item, resumes from the cache after a failure) and `save_verdicts()`. Judge
   failures and labels off the scale raise `JudgeError` naming the item and run.

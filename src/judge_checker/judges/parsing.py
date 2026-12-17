@@ -1,0 +1,223 @@
+"""Read a verdict out of an LLM judge's free-text reply.
+
+The rules are strict on purpose: a reply that could be read two ways is an error, never a
+guess. See ``docs/methods.md`` ("Reading a judge's reply").
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from judge_checker.errors import InputError
+
+__all__ = ["ReplyError", "parse_reply"]
+
+_PASS_WORDS = {"pass", "passes", "passed"}
+_FAIL_WORDS = {"fail", "fails", "failed"}
+_BARE_BINARY = {"pass": 1, "yes": 1, "true": 1, "1": 1, "fail": 0, "no": 0, "false": 0, "0": 0}
+_TIE_WORDS = {"tie", "tied", "draw"}
+_NEGATORS = {"not", "no", "never", "cannot", "without", "hardly"}
+_NEGATION_WINDOW = 3  # a negator this many words before a verdict makes it ambiguous
+_TOKEN = re.compile(r"[A-Za-z]+|\d+(?:\.\d+)?")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_BARE = re.compile(
+    r"^(?:(?:final\s+)?(?:verdict|answer|result|label|decision|judgement|judgment|grade)"
+    r"\s*[:=-]\s*)?([a-z0-9]+)$"
+)
+_RUBRIC = (
+    re.compile(r"\d+\s*(?:-|\u2013|\u2014|to)\s*\d+"),  # ranges: 1-5, 1 to 5
+    re.compile(r"(?:out\s+)?of\s+\d+"),  # out of 5, 4 of 5
+    re.compile(r"/\s*\d+"),  # 4/5
+    re.compile(r"\d+\s*="),  # legends: 1 = poor
+    re.compile(r"\d+(?:st|nd|rd|th)\b"),  # ordinals: the 2nd answer
+)
+_QUOTE = 80
+
+
+class ReplyError(ValueError):
+    """A judge's reply that holds no single clear verdict; the message says why.
+
+    Examples
+    --------
+    >>> isinstance(ReplyError("no verdict"), ValueError)
+    True
+    """
+
+
+def _quote(text: str) -> str:
+    short = text.strip().replace("\n", " ")
+    return repr(short if len(short) <= _QUOTE else short[:_QUOTE] + "...")
+
+
+def _lines(text: str) -> list[str]:
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise ReplyError("the reply is empty")
+    return lines
+
+
+def _tokens(line: str) -> list[str]:
+    """Return the words and numbers in ``line``, with "n't" read as "not"; case is kept."""
+    return _TOKEN.findall(re.sub(r"n't\b", " not", line, flags=re.IGNORECASE))
+
+
+def _bare(line: str) -> str | None:
+    """Return the single word of a line such as "Yes", "**1**" or "Verdict: no", lower-cased."""
+    stripped = re.sub(r"[*_`#>\"'()\[\]]", "", line).strip().lower().rstrip(".!")
+    match = _BARE.match(stripped)
+    return match.group(1) if match else None
+
+
+def _negated(tokens: list[str], index: int) -> bool:
+    before = tokens[max(0, index - _NEGATION_WINDOW) : index]
+    return any(t.lower() in _NEGATORS for t in before)
+
+
+def _binary(text: str) -> int:
+    for line in reversed(_lines(text)):
+        tokens = _tokens(line)
+        found = [
+            (n, 1 if t.lower() in _PASS_WORDS else 0)
+            for n, t in enumerate(tokens)
+            if t.lower() in _PASS_WORDS | _FAIL_WORDS
+        ]
+        if found:
+            if len({label for _, label in found}) > 1:
+                raise ReplyError(f"the verdict line names both pass and fail: {_quote(text)}")
+            if any(_negated(tokens, n) for n, _ in found):
+                raise ReplyError(f"the verdict is negated, so it is unclear: {_quote(text)}")
+            return found[-1][1]
+        bare = _bare(line)
+        if bare in _BARE_BINARY:
+            return _BARE_BINARY[bare]
+    raise ReplyError(f"no verdict (pass or fail) in the reply: {_quote(text)}")
+
+
+def _ordinal(text: str, levels: tuple[int, int] | None) -> int:
+    if levels is None:
+        raise InputError("an ordinal judge needs levels, for example levels: [1, 5]")
+    for line in reversed(_lines(text)):
+        cleaned = line.lower()
+        for pattern in _RUBRIC:
+            cleaned = pattern.sub(" ", cleaned)
+        numbers = _NUMBER.findall(cleaned)
+        if not numbers:
+            continue
+        if len(numbers) > 1:
+            raise ReplyError(
+                f"the score line holds several numbers ({', '.join(numbers)}): {_quote(text)}"
+            )
+        if "." in numbers[0]:
+            raise ReplyError(f"the score {numbers[0]} is not a whole number: {_quote(text)}")
+        value = int(numbers[0])
+        if not levels[0] <= value <= levels[1]:
+            raise ReplyError(
+                f"the score {value} is out of range {levels[0]} to {levels[1]}: {_quote(text)}"
+            )
+        return value
+    raise ReplyError(f"no score in the reply: {_quote(text)}")
+
+
+def _nominal(text: str, labels: Sequence[str] | None) -> str:
+    if not labels:
+        raise InputError("a nominal judge needs labels, for example labels: [cat, dog]")
+    for line in reversed(_lines(text)):
+        hits = [
+            (label, match.start())
+            for label in labels
+            for match in re.finditer(rf"(?<!\w){re.escape(label)}(?!\w)", line, re.IGNORECASE)
+        ]
+        if not hits:
+            continue
+        names = sorted({label for label, _ in hits}, key=list(labels).index)
+        if len(names) > 1:
+            raise ReplyError(
+                f"the verdict line names several labels ({', '.join(names)}): {_quote(text)}"
+            )
+        for _, start in hits:
+            before = _tokens(line[:start])
+            if _negated(before, len(before)):
+                raise ReplyError(f"the label is negated, so it is unclear: {_quote(text)}")
+        return names[0]
+    raise ReplyError(f"none of the labels ({', '.join(labels)}) is in the reply: {_quote(text)}")
+
+
+def _pairwise(text: str) -> str:
+    for line in reversed(_lines(text)):
+        bare = _bare(line)
+        if bare in ("a", "b", "tie"):
+            return {"a": "A", "b": "B", "tie": "tie"}[bare]
+        tokens = _tokens(line)
+        found = [
+            (n, t if t in ("A", "B") else "tie")
+            for n, t in enumerate(tokens)
+            if t in ("A", "B") or t.lower() in _TIE_WORDS
+        ]
+        if not found:
+            continue
+        if len({label for _, label in found}) > 1:
+            raise ReplyError(f"the verdict line names several of A, B and tie: {_quote(text)}")
+        if any(_negated(tokens, n) for n, _ in found):
+            raise ReplyError(f"the verdict is negated, so it is unclear: {_quote(text)}")
+        return found[-1][1]
+    raise ReplyError(f"no verdict (A, B or tie) in the reply: {_quote(text)}")
+
+
+def parse_reply(
+    text: str,
+    *,
+    kind: str,
+    levels: tuple[int, int] | None = None,
+    labels: Sequence[str] | None = None,
+    pattern: str | None = None,
+) -> int | str:
+    r"""Return the verdict in a judge's reply, normalised for ``kind``.
+
+    The verdict line is the last line that holds a verdict, so explanations after it are
+    ignored. Binary: a line with pass/fail (or passes, failed...), or a line that is only
+    yes/no, true/false or 1/0 (optionally after "Verdict:", "Answer:" and similar). Ordinal:
+    the one whole number left after rubric text (1-5, 1 to 5, /5, out of 5, 1 = poor, 2nd) is
+    removed; it must lie in ``levels``. Nominal: one of ``labels``. Pairwise: a capital A or B,
+    or tie/draw. A verdict line that names more than one verdict, or has a negator ("not",
+    "no", "never", "cannot", "without", "hardly") up to three words before the verdict, is an
+    error. With ``pattern``, the first capture group of a case-insensitive search of the whole
+    reply is read by the same rules.
+
+    Raises
+    ------
+    ReplyError
+        If the reply holds no single clear verdict.
+    InputError
+        If ``pattern`` has no capture group, or ``levels``/``labels`` are missing.
+
+    Examples
+    --------
+    >>> parse_reply("Reasoning...\nVerdict: PASS", kind="binary")
+    1
+    >>> parse_reply("Score: 4/5", kind="ordinal", levels=(1, 5))
+    4
+    """
+    if pattern is not None:
+        try:
+            compiled = re.compile(pattern, re.IGNORECASE)
+        except re.error as error:
+            raise InputError(f"parse pattern {pattern!r} is not a valid regex: {error}") from error
+        if compiled.groups < 1:
+            raise InputError(
+                f"parse pattern {pattern!r} needs one capture group around the verdict, "
+                r"for example 'VERDICT:\s*(\w+)'"
+            )
+        match = compiled.search(text)
+        if match is None or match.group(1) is None:
+            raise ReplyError(f"the parse pattern did not match the reply: {_quote(text)}")
+        text = match.group(1)
+    if kind == "binary":
+        return _binary(text)
+    if kind == "ordinal":
+        return _ordinal(text, levels)
+    if kind == "nominal":
+        return _nominal(text, labels)
+    if kind == "pairwise":
+        return _pairwise(text)
+    raise InputError(f"unknown label kind {kind!r}; use one of binary, ordinal, nominal, pairwise")

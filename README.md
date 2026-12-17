@@ -9,9 +9,9 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > nominal and pairwise (A/B/tie) scales, from one annotator or several: `judge-checker validate`
 > writes a judge card (JSON and Markdown). From Python you can also correct a pass rate for the
 > judge's error rate (`correct_pass_rate`), run your own judge function with a verdict cache
-> (`run_judge`) and measure how repeatable it is (`check_consistency`); these three are
-> unreleased and have no command-line commands yet. `LLMJudge`, `estimate` and bias probes are
-> planned.
+> (`run_judge`) and measure how repeatable it is (`check_consistency`). Unreleased: describe an
+> LLM judge in a YAML file and get agreement, consistency and a corrected pass rate from one
+> command (`judge-checker estimate`). Bias probes are planned.
 
 ## Quick start
 
@@ -349,8 +349,100 @@ items). `c.flipped_ids` lists the first ten items that flipped.
   editing it makes new calls. It cannot see values captured in closures, or things read from
   files or the network: put those in `params=` or set `cache_key=` yourself (for example a
   prompt version), otherwise old verdicts may be served after the change.
-- `LLMJudge` (prompt template and model via LiteLLM), YAML configuration and the `estimate`
-  command are not built yet.
+- To run an LLM judge from a YAML file, see the next section.
+
+## Checking an LLM judge from the command line
+
+Describe the judge in a `judge.yaml`: the model (any [LiteLLM](https://docs.litellm.ai/) model
+name), the prompt, and how to read its reply. This needs the `llm` extra:
+`pip install "judge-checker[llm]"`.
+
+```yaml
+id: helpfulness-v1
+model: gpt-4o-mini
+prompt: |
+  Question: {{input}}
+  Answer: {{output}}
+  Is the answer correct? Reply with exactly one word: pass or fail.
+temperature: 0.0
+seed: 7
+api_key_env: OPENAI_API_KEY   # the variable's name; the key itself is never stored
+```
+
+```bash
+export OPENAI_API_KEY=...
+judge-checker estimate --labels labels.jsonl --judge judge.yaml --test prod.jsonl \
+    --runs 3 --max-calls 2000 --out card/ --format json,md
+```
+
+`estimate` runs the judge on every labelled item (`--runs` times) and once on every test item
+(`prod.jsonl` needs `id` and `output` columns, no labels), then writes one judge card:
+agreement with the humans, consistency across runs, the corrected pass rate on the test items
+and how many more labels would tighten it. `validate --labels labels.jsonl --judge judge.yaml`
+does the same without a test set. Before the first call it prints how many calls the run needs
+and how many are already cached.
+
+- **Placeholders** are `{{input}}`, `{{output}}`, `{{reference}}` and, for pairwise judges,
+  `{{output_b}}`. Single braces are left alone, so JSON in a prompt needs no escaping.
+  `prompt_file:` reads the prompt from a file next to the YAML.
+- **Reading the reply.** The last line that holds a verdict decides, so explanations after it
+  are ignored: pass/fail (or a line that is only yes/no, true/false or 1/0) for binary, the one
+  whole number left after rubric text such as "1-5" or "/5" for ordinal (inside
+  `levels: [1, 5]`), one of `labels: [...]` for nominal, a capital A or B, or tie/draw, for
+  pairwise. A verdict line that names both verdicts or negates one ("this is not a pass") is not
+  guessed: the judge is asked once more, then the run stops with an error naming the item.
+  `parse: 'VERDICT:\s*(\w+)'` reads the verdict from a capture group instead. Other keys:
+  `kind`, `max_tokens` (64), `timeout` (60), `num_retries` (2). The run's `--scale` follows the
+  judge's `kind`.
+- **Cost control.** `--max-calls N` stops the run before call N+1 (a retry included); only
+  calls not served from the cache count. Finished verdicts stay in the cache, so the same command with a higher cap
+  continues where it stopped. `--no-cache` and `--cache-dir DIR` control the cache.
+- **Repeated runs.** Run `n` sends the provider `seed + n`, so runs are not forced to be
+  identical. At `temperature: 0` many models still answer the same way every run, so expect a
+  flip rate near 0; the card records the temperature and seed next to the consistency numbers.
+  `--fail-over-flip-rate 0.1` fails a CI job when the judge flips on more than 10% of items.
+- **Keys.** LiteLLM reads the key from the environment. judge-checker never stores it, and
+  removes it (and any environment value whose name ends in KEY, TOKEN, SECRET or PASSWORD)
+  from error messages.
+
+The same from Python, here with a stand-in for the model so it runs offline:
+
+```python
+from judge_checker import LLMJudge, estimate
+
+
+def offline_model(**request):
+    """Stands in for litellm.completion so this runs without a key or network."""
+    prompt = request["messages"][0]["content"]
+    verdict = "fail" if prompt.count("7") else "pass"
+    return {"choices": [{"message": {"content": f"Verdict: {verdict}"}}]}
+
+
+judge = LLMJudge(
+    id="offline",
+    model="none",
+    prompt="Response: {{output}}\nReply with one word: pass or fail.",
+    seed=0,
+    completion=offline_model,
+)
+card = estimate("examples/corrected_labels.jsonl", judge, runs=2, cache=None)
+k = card.agreement.cohen_kappa
+print(f"{judge.calls_made} model calls")
+print(f"Cohen's kappa {k.value:.3f} (95% CI {k.ci_low:.3f} to {k.ci_high:.3f})")
+print(f"flip rate {card.consistency.flip_rate.value:.3f}")
+print(card.judge_settings)
+```
+
+```text
+600 model calls
+Cohen's kappa 0.073 (95% CI -0.022 to 0.168)
+flip rate 0.000
+{'model': 'none', 'temperature': 0.0, 'seed': 0}
+```
+
+This stand-in judge is perfectly consistent (it never flips) and nearly useless (kappa about
+0.07): consistency is necessary for trust, not sufficient. `load_judge("judge.yaml")` builds the
+same `LLMJudge` from a file; pass `test="prod.jsonl"` to `estimate` for the corrected pass rate.
 
 ## What is measured
 
@@ -403,8 +495,6 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-- `LLMJudge` (LiteLLM, YAML configuration)
-- `judge-checker estimate` (command-line corrected pass rates) and a corrected pass rate on the judge card
 - Bias probes (position, length, self-preference)
 - Adapters for Inspect, DeepEval, Promptfoo and MLflow
 - HTML report and README badge

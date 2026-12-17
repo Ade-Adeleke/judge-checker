@@ -103,6 +103,33 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
   bootstrap that reproduces the vectorised one. 100,000 items by 5 runs with 1,000 bootstrap
   draws is timed in `tests/test_performance.py`.
 
+## Reading a judge's reply
+
+`LLMJudge` turns a model's free-text reply into a label with fixed rules
+(`src/judge_checker/judges/parsing.py`), chosen so that a reply that could be read two ways is an
+error, never a guess.
+
+- The *verdict line* is the last line that holds a verdict, so explanations after it ("Confidence:
+  0.9", "There is 1 factual error", "Note: no hallucinations") are ignored.
+- Binary: a line with pass or fail (also passes/passed, fails/failed), or a line that is only
+  yes/no, true/false or 1/0, optionally after "Verdict:", "Answer:", "Final answer:", "Result:",
+  "Label:", "Decision:", "Judgement:" or "Grade:". A stray number or "no" inside a sentence is not
+  a verdict.
+- Ordinal: rubric text is removed first (ranges such as 1-5 and 1 to 5, "/5", "out of 5", legends
+  such as "1 = poor", ordinals such as "2nd"); exactly one whole number must remain, inside
+  `levels`. Two candidate scores ("a 2 or 3") are rejected.
+- Nominal: exactly one of `labels`, matched as a whole word, case-insensitively.
+- Pairwise: a capital A or B standing alone (so the article "a" is not a vote), a line that is
+  only a, b or tie, or the words tie, tied or draw.
+- A verdict line that names more than one verdict, or has a negator ("not", "no", "never",
+  "cannot", "without", "hardly", or "n't") up to three words before the verdict ("this is not
+  a pass", "isn't a pass"), is rejected rather than guessed.
+- With `parse:` the first capture group of a case-insensitive regex search of the whole reply
+  is read by the same rules.
+- An empty or rejected reply is asked once more (both calls count toward `--max-calls`); a
+  second failure stops the run with an error naming the item and run and quoting the reply.
+  The full reply is kept in `Verdict.raw`.
+
 ## How it was checked
 
 - **Hand-worked values** for the point estimate, the interval, the label budget and the

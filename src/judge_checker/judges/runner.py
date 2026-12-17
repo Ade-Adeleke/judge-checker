@@ -11,13 +11,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from judge_checker.errors import InputError, JudgeError
+from judge_checker.errors import CallLimitError, InputError, JudgeError
 from judge_checker.io import parse_label
 from judge_checker.judges.base import Judge
 from judge_checker.judges.cache import VerdictCache, make_key
 from judge_checker.models import Item, Verdict
 
-__all__ = ["RunResult", "run_judge", "save_verdicts"]
+__all__ = ["RunResult", "plan_calls", "run_judge", "save_verdicts"]
 
 _KINDS = ("binary", "ordinal", "nominal", "pairwise")
 
@@ -61,6 +61,7 @@ def run_judge(
     runs: int = 1,
     kind: str | None = None,
     cache: VerdictCache | None | Literal["default"] = "default",
+    max_calls: int | None = None,
 ) -> RunResult:
     """Run ``judge`` ``runs`` times on every item and return the verdicts.
 
@@ -70,6 +71,12 @@ def run_judge(
     the default cache file (a broken cache only produces a warning), a :class:`VerdictCache`
     uses that one, and ``None`` runs without any cache. A judge whose ``fingerprint`` is
     ``None`` is never cached.
+
+    ``max_calls`` caps the judge calls this run may make (cached verdicts are free). A judge
+    with an integer ``calls_made`` attribute (such as :class:`LLMJudge`, which counts its
+    retries) is charged by the growth of that counter. When the cap is reached the run stops
+    with a :class:`JudgeError`; finished verdicts stay in the cache, so a rerun with a higher
+    cap continues.
 
     Raises
     ------
@@ -94,6 +101,10 @@ def run_judge(
         kind = str(getattr(judge, "kind", "binary"))
     if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
         raise InputError(f"runs={runs!r} must be a whole number of at least 1")
+    if max_calls is not None and (
+        isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 0
+    ):
+        raise InputError(f"max_calls={max_calls!r} must be a whole number of 0 or more, or None")
     if not isinstance(getattr(judge, "id", None), str) or not judge.id:
         raise InputError('the judge needs a text `id` (for example id="my-judge")')
     if cache is not None and cache != "default" and not isinstance(cache, VerdictCache):
@@ -130,6 +141,26 @@ def run_judge(
         store = cache
     verdicts: list[Verdict] = []
     n_calls = n_cached = 0
+    start_counter = _counter(judge)
+
+    def spent() -> int:
+        now = _counter(judge)
+        return n_calls if now is None or start_counter is None else now - start_counter
+
+    def stopped() -> JudgeError:
+        advice = (
+            f"; {len(verdicts)} verdicts so far are saved in the cache, so running "
+            "again with a higher max_calls continues from here"
+            if store is not None
+            else "; raise max_calls to finish the run"
+        )
+        return JudgeError(f"stopped after {spent()} judge calls (max_calls={max_calls}){advice}")
+
+    # A judge that counts its own calls (LLMJudge) also stops a retry at the cap.
+    has_ceiling = hasattr(judge, "call_ceiling") and start_counter is not None
+    previous_ceiling = getattr(judge, "call_ceiling", None)
+    if has_ceiling and max_calls is not None and start_counter is not None:
+        judge.call_ceiling = start_counter + max_calls  # type: ignore[attr-defined]
 
     def cache_failed(error: InputError) -> None:
         nonlocal store
@@ -156,9 +187,13 @@ def run_judge(
                     else:
                         n_cached += 1
                         continue
+                if max_calls is not None and spent() >= max_calls:
+                    raise stopped()
                 try:
                     result = judge(item, sample_index=sample_index)
                     verdict = _normalise(judge, item, sample_index, result, kind)
+                except CallLimitError:
+                    raise stopped() from None
                 except JudgeError as error:
                     raise _with_resume_advice(error, store) from error.__cause__
                 except Exception as error:
@@ -177,6 +212,8 @@ def run_judge(
                     except InputError as error:
                         cache_failed(error)
     finally:
+        if has_ceiling:
+            judge.call_ceiling = previous_ceiling  # type: ignore[attr-defined]
         if owned is not None:
             owned.close()
         elif store is not None:
@@ -188,6 +225,58 @@ def run_judge(
         judge_id=judge.id,
         params=dict(getattr(judge, "params", None) or {}),
     )
+
+
+def _counter(judge: Judge) -> int | None:
+    value = getattr(judge, "calls_made", None)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def plan_calls(
+    judge: Judge,
+    items: Sequence[Item],
+    *,
+    runs: int = 1,
+    cache: VerdictCache | None | Literal["default"] = "default",
+) -> tuple[int, int]:
+    """Return ``(total, cached)``: how many verdicts a run needs and how many are cached.
+
+    Nothing is called; this only looks the keys up, exactly as :func:`run_judge` would. A
+    cache that cannot be opened or read counts as empty.
+
+    Examples
+    --------
+    >>> from judge_checker import Item
+    >>> from judge_checker.judges import CallableJudge
+    >>> judge = CallableJudge(lambda item: 1, id="demo", cache_key="v1")
+    >>> plan_calls(judge, [Item(id="a", output="x")], runs=3, cache=None)
+    (3, 0)
+    """
+    total = len(items) * runs
+    owned = None
+    store: VerdictCache | None
+    if cache == "default":
+        try:
+            store = owned = VerdictCache()
+        except InputError:
+            return total, 0
+    else:
+        store = cache
+    cached = 0
+    try:
+        if store is not None and getattr(judge, "fingerprint", None) is not None:
+            for item in items:
+                for sample_index in range(runs):
+                    key = make_key(judge, item, sample_index)
+                    try:
+                        hit = store.get(key) if key is not None else None
+                    except InputError:
+                        return total, 0
+                    cached += hit is not None
+    finally:
+        if owned is not None:
+            owned.close()
+    return total, cached
 
 
 def _with_resume_advice(error: JudgeError, store: VerdictCache | None) -> JudgeError:

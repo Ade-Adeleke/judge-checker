@@ -173,3 +173,77 @@ def test_consistency_messages_for_empty_and_bad_arguments() -> None:
     v = [Verdict(item_id=i, label=s, sample_index=s, judge_id="j") for i in "ab" for s in (0, 1)]
     with pytest.raises(InputError, match="bootstrap"):
         consistency(v, bootstrap=2.5)  # type: ignore[arg-type]
+
+
+# --- phase 9 final review ---
+
+
+def _ordinal_judge(**extra: object) -> object:
+    from judge_checker import LLMJudge
+
+    calls: list[int] = []
+
+    def fake(**kwargs: object) -> object:
+        calls.append(1)
+        return {"choices": [{"message": {"content": "Score: 1"}}]}
+
+    judge = LLMJudge(
+        id="o", model="m", prompt="Rate {{output}}", kind="ordinal", levels=(1, 5),
+        completion=fake, **extra,  # type: ignore[arg-type]
+    )  # fmt: skip
+    return judge, calls
+
+
+def test_estimate_scale_defaults_to_the_judge_kind(tmp_path: Path) -> None:
+    from judge_checker import estimate
+
+    labels = tmp_path / "ord.jsonl"
+    labels.write_text(
+        "".join(
+            f'{{"id": "i{n}", "output": "o{n}", "human_label": {1 + n % 5}}}\n' for n in range(10)
+        ),
+        encoding="utf-8",
+    )
+    judge, _ = _ordinal_judge()
+    card = estimate(labels, judge, cache=None)  # type: ignore[arg-type]
+    assert card.label_kind == "ordinal"
+
+
+def test_estimate_scale_mismatch_fails_before_any_call() -> None:
+    from judge_checker import estimate
+
+    judge, calls = _ordinal_judge()
+    with pytest.raises(InputError, match="ordinal"):
+        estimate("examples/corrected_labels.jsonl", judge, scale="binary", cache=None)  # type: ignore[arg-type]
+    assert calls == []
+
+
+def test_parse_retry_respects_max_calls() -> None:
+    from judge_checker import JudgeError, LLMJudge
+
+    replies = iter(["hmm", "pass"] * 10)
+    made: list[int] = []
+
+    def fake(**kwargs: object) -> object:
+        made.append(1)
+        return {"choices": [{"message": {"content": next(replies)}}]}
+
+    judge = LLMJudge(id="r", model="m", prompt="{{output}}", completion=fake)
+    with pytest.raises(JudgeError, match="max_calls=3"):
+        run_judge(judge, ITEMS, cache=None, max_calls=3)
+    assert len(made) == 3
+
+
+def test_provider_error_keeps_no_unscrubbed_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    from judge_checker import JudgeError, LLMJudge
+
+    monkeypatch.setenv("JC_CTX_KEY", "sk-context-secret")
+
+    def fake(**kwargs: object) -> object:
+        raise RuntimeError("bad sk-context-secret")
+
+    judge = LLMJudge(id="k", model="m", prompt="{{output}}", completion=fake)
+    with pytest.raises(JudgeError) as info:
+        judge(Item(id="a", output="x"))
+    chain = [info.value.__cause__, info.value.__context__]
+    assert all(c is None or "sk-context-secret" not in repr(c) for c in chain)

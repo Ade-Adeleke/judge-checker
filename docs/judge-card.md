@@ -7,7 +7,8 @@ absolute paths, so the same inputs, flags and seed always give the same bytes.
 ## Schema version
 
 `schema_version` is a string, currently `"1"`. It changes whenever a field is removed or its
-meaning changes. Adding a field does not change it.
+meaning changes. Adding a field does not change it: the four optional sections below were
+added without a version change and are left out of the JSON when absent.
 
 ## Fields (JSON)
 
@@ -17,7 +18,7 @@ meaning changes. Adding a field does not change it.
 | `judge_checker_version` | Package version that wrote the card. |
 | `judge_id` | The judge validated: `--judge-id` (selects rows when the verdicts file names several judges), the verdicts' `judge_id` column, or `judge`. |
 | `label_kind` | `binary`, `ordinal`, `nominal` or `pairwise` (the `--scale`). |
-| `labels_file`, `verdicts_file` | File base names only. |
+| `labels_file`, `verdicts_file` | File base names only. When a judge was run (`estimate`, `validate --judge`) `verdicts_file` reads `live run of <judge id>`. |
 | `annotator` | Whose human labels were compared with the judge: one annotator's name, or `consensus (majority of 3 annotators: a, b, c)` (or `unanimous`) when the labels file has several and `--annotator` was not given. |
 | `n_items_labelled` | Items in the labels file, including those with a missing label. |
 | `ci_level` | Confidence level of every interval. |
@@ -27,7 +28,11 @@ meaning changes. Adding a field does not change it.
 | `agreement.percent_agreement`, `cohen_kappa`, `sensitivity`, `specificity`, `false_pass_rate`, `false_fail_rate` | Each an estimate: `value`, `ci_low`, `ci_high`, `method`, `n`, `ci_level`. |
 | `agreement.warnings` | Plain sentences about anything undefined or less trustworthy. |
 | `human_agreement` | Present only when the labels file has several annotators (left out of the JSON otherwise); see below. |
-| `gates` | One entry per CI gate: `name`, `threshold`, `value`, `passed`. Empty without gate flags. |
+| `gates` | One entry per CI gate: `name`, `threshold`, `value`, `passed`. Empty without gate flags. `--fail-over-flip-rate R` adds `flip_rate <= R`. |
+| `corrected_pass_rate` | Present only from `estimate` with `--test`: the corrected pass rate, raw pass rate, sensitivity, specificity, Youden's J, `reliable`, `clipped` and warnings (see `docs/methods.md`). |
+| `label_budget` | With `corrected_pass_rate`: `extra_pass`, `extra_fail` and `extra_total` labels to reach `target_half_width` (`--target-half-width`, default 0.05), `attainable` and a `note`. |
+| `consistency` | Present only with `--runs` of 2 or more: `flip_rate` and `fleiss_kappa` across runs, `runs`, `n_items`, `n_incomplete`, `flipped_ids` (first 10) and warnings. |
+| `judge_settings` | Present only for an LLM judge: `model`, `temperature`, `seed`. |
 
 ## Undefined values
 

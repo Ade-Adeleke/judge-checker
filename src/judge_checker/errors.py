@@ -19,3 +19,13 @@ class JudgeError(RuntimeError):
     >>> str(JudgeError("judge 'j' failed on item 'a' (sample 0): boom"))
     "judge 'j' failed on item 'a' (sample 0): boom"
     """
+
+
+class CallLimitError(JudgeError):
+    """A judge stopped because the run's ``max_calls`` budget was used up.
+
+    Examples
+    --------
+    >>> isinstance(CallLimitError("call budget used up"), JudgeError)
+    True
+    """

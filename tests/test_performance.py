@@ -103,3 +103,15 @@ def test_run_judge_warm_cache(tmp_path: Path) -> None:
         assert time.process_time() - start < BUDGET_SECONDS
     assert again.n_cached == 15_000
     assert again.n_calls == 0
+
+
+def test_parse_reply_on_100k_replies() -> None:
+    from judge_checker.judges.parsing import parse_reply
+
+    replies = [
+        f"Reasoning about item {n}.\nVerdict: {'pass' if n % 3 else 'fail'}" for n in range(N)
+    ]
+    start = time.process_time()
+    labels = [parse_reply(r, kind="binary") for r in replies]
+    assert time.process_time() - start < BUDGET_SECONDS
+    assert sum(labels) == sum(1 for n in range(N) if n % 3)
