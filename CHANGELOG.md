@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `LLMJudge`: a prompt template and any LiteLLM model, with strict reply parsing (the last line
-  decides; both verdicts or a negated verdict is an error), one retry, provider seed
+  holding a verdict decides; rubric numbers and trailing explanations are ignored; both
+  verdicts or a negated verdict is an error), one retry, provider seed
   `seed + n` for run `n`, and keys scrubbed from errors. `load_judge()` reads it from a
   `judge.yaml`. LiteLLM and PyYAML are in the `llm` extra.
 - `judge-checker estimate --labels --judge --test` and `estimate()`: run a judge on the

@@ -385,14 +385,17 @@ and how many are already cached.
 - **Placeholders** are `{{input}}`, `{{output}}`, `{{reference}}` and, for pairwise judges,
   `{{output_b}}`. Single braces are left alone, so JSON in a prompt needs no escaping.
   `prompt_file:` reads the prompt from a file next to the YAML.
-- **Reading the reply.** The last line of the reply decides: pass/fail (also yes/no,
-  true/false, 1/0) for binary, a whole number inside `levels: [1, 5]` for ordinal, one of
-  `labels: [...]` for nominal, A/B/tie for pairwise. A line that names both verdicts or negates
-  one ("does not pass") is not guessed: the judge is asked once more, then the run stops with
-  an error naming the item. `parse: 'VERDICT:\s*(\w+)'` reads the verdict from a capture group
-  instead. Other keys: `kind`, `max_tokens` (64), `timeout` (60), `num_retries` (2).
-- **Cost control.** `--max-calls N` stops the run before call N+1; only calls not served from
-  the cache count. Finished verdicts stay in the cache, so the same command with a higher cap
+- **Reading the reply.** The last line that holds a verdict decides, so explanations after it
+  are ignored: pass/fail (or a line that is only yes/no, true/false or 1/0) for binary, the one
+  whole number left after rubric text such as "1-5" or "/5" for ordinal (inside
+  `levels: [1, 5]`), one of `labels: [...]` for nominal, a capital A or B, or tie/draw, for
+  pairwise. A verdict line that names both verdicts or negates one ("this is not a pass") is not
+  guessed: the judge is asked once more, then the run stops with an error naming the item.
+  `parse: 'VERDICT:\s*(\w+)'` reads the verdict from a capture group instead. Other keys:
+  `kind`, `max_tokens` (64), `timeout` (60), `num_retries` (2). The run's `--scale` follows the
+  judge's `kind`.
+- **Cost control.** `--max-calls N` stops the run before call N+1 (a retry included); only
+  calls not served from the cache count. Finished verdicts stay in the cache, so the same command with a higher cap
   continues where it stopped. `--no-cache` and `--cache-dir DIR` control the cache.
 - **Repeated runs.** Run `n` sends the provider `seed + n`, so runs are not forced to be
   identical. At `temperature: 0` many models still answer the same way every run, so expect a
