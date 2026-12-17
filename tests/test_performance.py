@@ -71,3 +71,35 @@ def test_multi_annotator_100k_is_seconds(tmp_path: Path) -> None:
     assert time.process_time() - start < BUDGET_SECONDS
     assert card.human_agreement is not None
     assert card.human_agreement.fleiss_kappa.value > 0.5
+
+
+def test_consistency_on_100k_items() -> None:
+    from judge_checker import Verdict, check_consistency
+
+    rng = np.random.default_rng(4)
+    base = rng.random(N) < 0.6
+    runs = np.where(rng.random((N, 5)) < 0.9, base[:, None], ~base[:, None])
+    verdicts = [
+        Verdict(item_id=f"i{i}", label=int(runs[i, s]), sample_index=s, judge_id="j")
+        for i in range(N)
+        for s in range(5)
+    ]
+    start = time.process_time()
+    result = check_consistency(verdicts, bootstrap=1000)
+    assert time.process_time() - start < BUDGET_SECONDS
+    assert result.n_items == N
+    assert result.fleiss_kappa.value > 0.5
+
+
+def test_run_judge_warm_cache(tmp_path: Path) -> None:
+    from judge_checker import CallableJudge, Item, VerdictCache, run_judge
+
+    items = [Item(id=f"i{n}", output=str(n)) for n in range(5_000)]
+    judge = CallableJudge(lambda item: int(item.output) % 2, id="parity", cache_key="v1")
+    with VerdictCache(tmp_path / "cache.sqlite") as cache:
+        run_judge(judge, items, runs=3, cache=cache)
+        start = time.process_time()
+        again = run_judge(judge, items, runs=3, cache=cache)
+        assert time.process_time() - start < BUDGET_SECONDS
+    assert again.n_cached == 15_000
+    assert again.n_calls == 0
