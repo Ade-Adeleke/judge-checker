@@ -1,0 +1,188 @@
+"""Run a judge over items, several times each, through the verdict cache."""
+
+from __future__ import annotations
+
+import json
+import os
+import warnings
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from judge_checker.errors import InputError, JudgeError
+from judge_checker.io import parse_label
+from judge_checker.judges.base import Judge
+from judge_checker.judges.cache import VerdictCache, make_key
+from judge_checker.models import Item, Verdict
+
+__all__ = ["RunResult", "run_judge", "save_verdicts"]
+
+_KINDS = ("binary", "ordinal", "nominal", "pairwise")
+
+
+class RunResult(BaseModel):
+    """The verdicts from a run, and how many calls were made or served from the cache.
+
+    Examples
+    --------
+    >>> RunResult(verdicts=[], n_calls=0, n_cached=0, judge_id="j", params={}).n_calls
+    0
+    """
+
+    verdicts: list[Verdict]
+    n_calls: int
+    n_cached: int
+    judge_id: str
+    params: dict[str, Any]
+
+
+def _normalise(judge: Judge, item: Item, sample_index: int, result: object, kind: str) -> Verdict:
+    """Turn whatever the judge returned into a verdict on this item, run and judge."""
+    where = f"judge {judge.id!r}, item {item.id!r} (sample {sample_index})"
+    raw = None
+    label = result
+    if isinstance(result, Verdict):
+        label, raw = result.label, result.raw
+    try:
+        parsed = parse_label(kind, label, where=where)
+    except InputError as error:
+        raise JudgeError(str(error)) from error
+    return Verdict(
+        item_id=item.id, label=parsed, raw=raw, sample_index=sample_index, judge_id=judge.id
+    )
+
+
+def run_judge(
+    judge: Judge,
+    items: Sequence[Item],
+    *,
+    runs: int = 1,
+    kind: str = "binary",
+    cache: VerdictCache | None | Literal["default"] = "default",
+) -> RunResult:
+    """Run ``judge`` ``runs`` times on every item and return the verdicts.
+
+    Each call is looked up in the verdict cache first (see :class:`VerdictCache`); only misses
+    call the judge. Finished verdicts are written to the cache as the run goes, so after a
+    failure, running the same call again continues where it stopped. ``cache="default"`` uses
+    the default cache file (a broken cache only produces a warning), a :class:`VerdictCache`
+    uses that one, and ``None`` runs without any cache. A judge whose ``fingerprint`` is
+    ``None`` is never cached.
+
+    Raises
+    ------
+    InputError
+        For ``runs`` below 1, no items, duplicate item ids or an unknown ``kind``.
+    JudgeError
+        If the judge raises or returns something that is not a label on the scale; the message
+        names the item and run.
+
+    Examples
+    --------
+    >>> from judge_checker import CallableJudge, Item
+    >>> judge = CallableJudge(lambda item: "pass" if "ok" in item.output else "fail", id="demo")
+    >>> result = run_judge(judge, [Item(id="a", output="ok"), Item(id="b", output="no")],
+    ...                    runs=2, cache=None)
+    >>> [(v.item_id, v.sample_index, v.label) for v in result.verdicts]
+    [('a', 0, 1), ('a', 1, 1), ('b', 0, 0), ('b', 1, 0)]
+    """
+    if runs < 1:
+        raise InputError(f"runs={runs!r} must be at least 1")
+    if kind not in _KINDS:
+        raise InputError(f"unknown label kind {kind!r}; use one of {', '.join(_KINDS)}")
+    if not items:
+        raise InputError("items is empty; give the run at least one item")
+    seen: set[str] = set()
+    for item in items:
+        if item.id in seen:
+            raise InputError(f"item id {item.id!r} appears more than once; item ids must be unique")
+        seen.add(item.id)
+
+    owned: VerdictCache | None = None
+    store: VerdictCache | None
+    if cache == "default":
+        try:
+            store = owned = VerdictCache()
+        except InputError as error:
+            warnings.warn(f"{error}; continuing without a cache", UserWarning, stacklevel=2)
+            store = None
+    else:
+        store = cache
+    verdicts: list[Verdict] = []
+    n_calls = n_cached = 0
+    try:
+        for item in items:
+            for sample_index in range(runs):
+                key = make_key(judge, item, sample_index) if store is not None else None
+                hit = store.get(key) if store is not None and key is not None else None
+                if hit is not None:
+                    verdicts.append(hit)
+                    n_cached += 1
+                    continue
+                try:
+                    result = judge(item, sample_index=sample_index)
+                    verdict = _normalise(judge, item, sample_index, result, kind)
+                except JudgeError as error:
+                    raise _with_resume_advice(error, store) from error.__cause__
+                except Exception as error:
+                    raise _with_resume_advice(
+                        JudgeError(
+                            f"judge {judge.id!r} failed on item {item.id!r} "
+                            f"(sample {sample_index}): {error}"
+                        ),
+                        store,
+                    ) from error
+                n_calls += 1
+                verdicts.append(verdict)
+                if store is not None and key is not None:
+                    store.put(key, verdict)
+    finally:
+        if owned is not None:
+            owned.close()
+        elif store is not None:
+            store.flush()
+    return RunResult(
+        verdicts=verdicts,
+        n_calls=n_calls,
+        n_cached=n_cached,
+        judge_id=judge.id,
+        params=dict(getattr(judge, "params", None) or {}),
+    )
+
+
+def _with_resume_advice(error: JudgeError, store: VerdictCache | None) -> JudgeError:
+    if store is None:
+        return error
+    return JudgeError(
+        f"{error}; verdicts finished so far are saved in the cache, so running again "
+        "continues from here"
+    )
+
+
+def save_verdicts(verdicts: Sequence[Verdict], path: str | os.PathLike[str]) -> None:
+    """Write verdicts as JSONL that :func:`~judge_checker.load_verdicts` reads back.
+
+    Columns: ``id``, ``judge_label``, ``sample_index``, ``judge_id`` and, when set, ``raw``.
+
+    Examples
+    --------
+    >>> import tempfile, pathlib
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "verdicts.jsonl"
+    >>> save_verdicts([Verdict(item_id="a", label=1, judge_id="j")], path)
+    >>> path.read_text().strip()
+    '{"id": "a", "judge_label": 1, "sample_index": 0, "judge_id": "j"}'
+    """
+    lines = []
+    for v in verdicts:
+        row: dict[str, Any] = {
+            "id": v.item_id,
+            "judge_label": v.label,
+            "sample_index": v.sample_index,
+            "judge_id": v.judge_id,
+        }
+        if v.raw is not None:
+            row["raw"] = v.raw
+        lines.append(json.dumps(row))
+    Path(path).write_text("".join(line + "\n" for line in lines), encoding="utf-8")
