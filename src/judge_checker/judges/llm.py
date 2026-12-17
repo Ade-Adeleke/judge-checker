@@ -100,6 +100,9 @@ class LLMJudge:
     names the variable so a missing key is caught early and its value is scrubbed from errors.
     The key is never stored on the judge, in the cache or in a card.
 
+    ``calls_made`` counts every call to the model, retries included; ``run_judge``'s
+    ``max_calls`` charges by it.
+
     The cache fingerprint covers the model, prompt, kind, levels, labels and ``parse``;
     ``params`` (also in the cache key) holds the model, temperature, seed and max_tokens.
 
@@ -169,6 +172,7 @@ class LLMJudge:
         self.num_retries = num_retries
         self.api_key_env = api_key_env
         self._completion = completion
+        self.calls_made = 0
         self.params: dict[str, Any] = {
             "model": model,
             "temperature": temperature,
@@ -209,6 +213,7 @@ class LLMJudge:
             kwargs["seed"] = self.seed + sample_index
         problem = ""
         for _ in range(_ATTEMPTS):
+            self.calls_made += 1
             try:
                 response = completion(**kwargs)
             except Exception as error:

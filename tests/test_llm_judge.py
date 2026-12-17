@@ -176,3 +176,9 @@ def test_works_with_run_judge_and_cache(tmp_path: Path) -> None:
         assert len(fake.calls) == 8
         again = run_judge(judge, items, runs=2, cache=cache)
     assert len(fake.calls) == 8 and again.n_cached == 8
+
+
+def test_calls_made_counts_every_provider_call() -> None:
+    judge = make(FakeCompletion("hmm", "pass"))
+    judge(ITEM)
+    assert judge.calls_made == 2
