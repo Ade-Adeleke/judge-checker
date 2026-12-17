@@ -106,8 +106,9 @@ def test_cache_none_never_touches_disk(tmp_path: Path, monkeypatch: pytest.Monke
 def test_unfingerprintable_judge_is_never_cached(tmp_path: Path) -> None:
     cache = VerdictCache(tmp_path / "c.sqlite")
     judge = Counting(fingerprint=None)
-    run_judge(judge, ITEMS, cache=cache)
-    run_judge(judge, ITEMS, cache=cache)
+    with pytest.warns(UserWarning, match="not cached"):
+        run_judge(judge, ITEMS, cache=cache)
+        run_judge(judge, ITEMS, cache=cache)
     assert len(judge.calls) == 6 and len(cache) == 0
     cache.close()
 

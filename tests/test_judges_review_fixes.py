@@ -130,3 +130,46 @@ def test_fingerprint_changes_when_nested_code_changes() -> None:
     exec("def f(x):\n    return [y + 1 for y in x]", ns1)
     exec("def f(x):\n    return [y + 2 for y in x]", ns2)
     assert _fingerprint(ns1["f"], None) != _fingerprint(ns2["f"], None)  # type: ignore[arg-type]
+
+
+def _judge() -> CallableJudge:
+    return CallableJudge(lambda item: 1, id="j", cache_key="v1")
+
+
+@pytest.mark.parametrize("runs", [2.0, True, "3"])
+def test_runs_must_be_a_whole_number(runs: object) -> None:
+    with pytest.raises(InputError, match="runs"):
+        run_judge(_judge(), ITEMS, runs=runs, cache=None)  # type: ignore[arg-type]
+
+
+def test_cache_must_be_a_cache_object(tmp_path: Path) -> None:
+    with pytest.raises(InputError, match="VerdictCache"):
+        run_judge(_judge(), ITEMS, cache=str(tmp_path / "c.sqlite"))  # type: ignore[arg-type]
+
+
+def test_judge_without_an_id_is_an_input_error() -> None:
+    class NoId:
+        def __call__(self, item: Item, *, sample_index: int = 0) -> int:
+            return 1
+
+    with pytest.raises(InputError, match="id"):
+        run_judge(NoId(), ITEMS, cache=None)  # type: ignore[arg-type]
+
+
+def test_uncacheable_judge_says_so(tmp_path: Path) -> None:
+    import functools
+
+    judge = CallableJudge(functools.partial(lambda x, item: 1, 0), id="p")
+    assert judge.fingerprint is None
+    with VerdictCache(tmp_path / "c.sqlite") as cache, pytest.warns(UserWarning, match="cache_key"):
+        run_judge(judge, ITEMS, cache=cache)
+
+
+def test_consistency_messages_for_empty_and_bad_arguments() -> None:
+    from judge_checker.stats.consistency import consistency
+
+    with pytest.raises(InputError, match="no verdicts"):
+        consistency([])
+    v = [Verdict(item_id=i, label=s, sample_index=s, judge_id="j") for i in "ab" for s in (0, 1)]
+    with pytest.raises(InputError, match="bootstrap"):
+        consistency(v, bootstrap=2.5)  # type: ignore[arg-type]

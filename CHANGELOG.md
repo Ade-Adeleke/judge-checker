@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   the run number.
 - The cache commits every verdict (write-ahead logging), so several processes can share it, and
   a failing cache warns and continues (default cache) or raises `InputError` (explicit one).
+- Clearer errors for `runs`, `bootstrap`, `cache=`, a judge without an `id` and an empty verdict
+  list, and a warning when a judge cannot be fingerprinted (so is not cached).
 - `check_consistency()` and `Consistency`: flip rate (Wilson) and Fleiss' kappa across runs
   (seeded item bootstrap), from verdicts in memory or a multi-run verdicts file.
 - `correct_pass_rate()` returns a pass rate corrected for the judge's measured sensitivity and

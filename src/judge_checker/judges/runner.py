@@ -92,8 +92,22 @@ def run_judge(
     items = list(items)
     if kind is None:
         kind = str(getattr(judge, "kind", "binary"))
-    if runs < 1:
-        raise InputError(f"runs={runs!r} must be at least 1")
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        raise InputError(f"runs={runs!r} must be a whole number of at least 1")
+    if not isinstance(getattr(judge, "id", None), str) or not judge.id:
+        raise InputError('the judge needs a text `id` (for example id="my-judge")')
+    if cache is not None and cache != "default" and not isinstance(cache, VerdictCache):
+        raise InputError(
+            f'cache={cache!r} must be "default", None or a VerdictCache (a path goes in '
+            "VerdictCache(path))"
+        )
+    if cache is not None and getattr(judge, "fingerprint", None) is None:
+        warnings.warn(
+            f"judge {judge.id!r} cannot be fingerprinted, so its verdicts are not cached; "
+            "give CallableJudge a cache_key= to cache them",
+            UserWarning,
+            stacklevel=2,
+        )
     if kind not in _KINDS:
         raise InputError(f"unknown label kind {kind!r}; use one of {', '.join(_KINDS)}")
     if not items:

@@ -122,8 +122,12 @@ def consistency(
     """
     if not 0.0 < level < 1.0:
         raise InputError(f"level={level!r} must be between 0 and 1, for example 0.95")
-    if bootstrap < 0:
-        raise InputError(f"bootstrap={bootstrap!r} must be 0 (off) or a positive number of draws")
+    if isinstance(bootstrap, bool) or not isinstance(bootstrap, int) or bootstrap < 0:
+        raise InputError(
+            f"bootstrap={bootstrap!r} must be 0 (off) or a whole number of draws, for example 1000"
+        )
+    if not verdicts:
+        raise InputError("no verdicts to check; run the judge on some items first")
     judges = sorted({v.judge_id for v in verdicts})
     if judge_id is None:
         if len(judges) > 1:
