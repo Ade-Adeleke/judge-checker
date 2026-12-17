@@ -81,7 +81,8 @@ def run_judge(
 
     Examples
     --------
-    >>> from judge_checker import CallableJudge, Item
+    >>> from judge_checker import Item
+    >>> from judge_checker.judges import CallableJudge
     >>> judge = CallableJudge(lambda item: "pass" if "ok" in item.output else "fail", id="demo")
     >>> result = run_judge(judge, [Item(id="a", output="ok"), Item(id="b", output="no")],
     ...                    runs=2, cache=None)
