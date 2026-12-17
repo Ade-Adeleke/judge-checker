@@ -103,6 +103,26 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
   bootstrap that reproduces the vectorised one. 100,000 items by 5 runs with 1,000 bootstrap
   draws is timed in `tests/test_performance.py`.
 
+## Reading a judge's reply
+
+`LLMJudge` turns a model's free-text reply into a label with fixed rules
+(`src/judge_checker/judges/parsing.py`), chosen so that a reply that could be read two ways is an
+error, never a guess.
+
+- Only the last non-empty line is read (models often reason first and answer last).
+- Binary: the words pass/fail, yes/no, true/false and 1/0, after lower-casing and dropping
+  punctuation and Markdown emphasis. If the line holds words for both labels, or a negator
+  ("not", "no", "never", or "n't") directly before a verdict word ("does not pass"), the reply
+  is rejected.
+- Ordinal: the first number on the line; it must be a whole number inside `levels`.
+- Nominal: exactly one of `labels`, matched as a whole word, case-insensitively.
+- Pairwise: exactly one of A, B and tie.
+- With `parse:` the first capture group of a case-insensitive regex search of the whole reply
+  is read by the same rules.
+- An empty or rejected reply is asked once more (both calls count toward `--max-calls`); a
+  second failure stops the run with an error naming the item and run and quoting the reply.
+  The full reply is kept in `Verdict.raw`.
+
 ## How it was checked
 
 - **Hand-worked values** for the point estimate, the interval, the label budget and the
