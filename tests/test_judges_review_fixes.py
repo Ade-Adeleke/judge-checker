@@ -49,11 +49,11 @@ def test_unwritable_cache_warns_and_continues_with_the_default_cache(
 
 
 def test_broken_explicit_cache_raises_input_error(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    cache._conn.execute("DROP TABLE verdicts")  # type: ignore[union-attr]
-    judge = CallableJudge(lambda item: 1, id="j", cache_key="v1")
-    with pytest.raises(InputError, match="cache"):
-        run_judge(judge, ITEMS, cache=cache)
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        cache._conn.execute("DROP TABLE verdicts")  # type: ignore[union-attr]
+        judge = CallableJudge(lambda item: 1, id="j", cache_key="v1")
+        with pytest.raises(InputError, match="cache"):
+            run_judge(judge, ITEMS, cache=cache)
 
 
 def test_kind_is_part_of_the_key_and_of_run_judge(tmp_path: Path) -> None:
