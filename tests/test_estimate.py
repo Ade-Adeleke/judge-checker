@@ -180,3 +180,18 @@ def test_judge_settings_recorded() -> None:
     card = estimate(LABELS, judge, cache=None)
     assert card.judge_settings == {"model": "fake", "temperature": 0.0, "seed": 3}
     assert estimate(LABELS, CallableJudge(lambda i: 1, id="c"), cache=None).judge_settings is None
+
+
+def test_stop_in_the_test_run_reports_the_whole_cap(tmp_path: Path) -> None:
+    # Issue #15: the test run gets only the calls left over, but the message must name the
+    # cap the user set and count the calls from both runs.
+    n_cal = len(load_labels(LABELS).ids)
+    test = test_items_file(tmp_path)
+    cap = n_cal + 1
+    with pytest.raises(JudgeError) as no_cache:
+        estimate(LABELS, Replay(), test, cache=None, max_calls=cap)
+    assert f"stopped after {cap} judge calls (max_calls={cap})" in str(no_cache.value)
+    with VerdictCache(tmp_path / "c.sqlite") as cache, pytest.raises(JudgeError) as cached:
+        estimate(LABELS, Replay(), test, cache=cache, max_calls=cap)
+    assert f"stopped after {cap} judge calls (max_calls={cap})" in str(cached.value)
+    assert f"{cap} verdicts so far are saved" in str(cached.value)

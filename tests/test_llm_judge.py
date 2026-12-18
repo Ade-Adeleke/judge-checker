@@ -104,7 +104,6 @@ class _Obj:
         {"choices": [{"message": {"content": None}}]},
         {"choices": []},
         {"choices": [{"message": {"content": ""}}]},
-        None,
         _Obj(choices=[_Obj(message=_Obj(content=None))]),
     ],
 )
@@ -190,3 +189,56 @@ def test_key_like_environment_values_are_scrubbed(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(JudgeError) as info:
         make(fake)(ITEM)
     assert "zz-provider-secret-9" not in str(info.value) and "denied" in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("response", "shape"),
+    [
+        (None, "None"),
+        (b"oops", "bytes"),  # FakeCompletion wraps a str into a reply
+        ({}, "no choices"),
+        ({"error": "x", "id": "1"}, "keys: error, id"),
+        ({"choices": "x"}, "choices is str"),
+        ({"choices": [1]}, "no message"),
+        ({"choices": [{"message": None}]}, "no message"),
+        ({"choices": [{"message": {"content": ["a"]}}]}, "content is list"),
+        (_Obj(choices=None), "no choices"),
+    ],
+)
+def test_malformed_response_fails_at_once(response: Any, shape: str) -> None:
+    # Issue #18: a response with the wrong shape is not an empty reply, and is not retried.
+    fake = FakeCompletion(response)
+    with pytest.raises(JudgeError) as caught:
+        make(fake)(ITEM)
+    message = str(caught.value)
+    assert "choices[0].message.content" in message and shape in message
+    assert "empty reply" not in message
+    assert len(fake.calls) == 1
+
+
+def test_malformed_response_message_never_shows_values() -> None:
+    fake = FakeCompletion({"error": "secret-value-in-body"})
+    with pytest.raises(JudgeError) as caught:
+        make(fake)(ITEM)
+    assert "secret-value-in-body" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("options", "match"),
+    [
+        ({"max_tokens": 0}, "max_tokens must be 1 or more"),
+        ({"temperature": -1}, "temperature must be 0 or more"),
+        ({"timeout": 0}, "timeout must be more than 0"),
+        ({"timeout": -5}, "timeout must be more than 0"),
+        ({"levels": (1, 5)}, "levels only applies to ordinal"),
+        ({"labels": ["a", "b"]}, "labels only applies to nominal"),
+        ({"kind": "nominal", "labels": ["Cat", "cat"]}, "differ only in case"),
+        ({"kind": "nominal", "labels": ["cat", "cat"]}, "differ only in case"),
+        ({"kind": "pairwise"}, r"\{\{output_b\}\}"),
+        ({"kind": "pairwise", "prompt": "B: {{output_b}}"}, r"\{\{output\}\}"),
+    ],
+)
+def test_invalid_settings_are_refused(options: dict[str, Any], match: str) -> None:
+    # Issue #17: values that used to be accepted or silently changed.
+    with pytest.raises(InputError, match=match):
+        make(**options)

@@ -100,7 +100,7 @@ def test_estimate_writes_card_with_both_sections(tmp_path: Path, fake: Fake) -> 
     assert "corrected_pass_rate" in card and "label_budget" in card
     assert "consistency" not in card
     assert card["judge_settings"] == {"model": "fake-model", "temperature": 0.0, "seed": 0}
-    assert "up to 300 calls (0 cached)" in result.stderr
+    assert "300 verdicts needed, 0 cached, 300 to fetch" in result.stderr
     assert "## Corrected pass rate" in (out / "card.md").read_text()
     assert fake.calls == 2300
 
@@ -131,7 +131,7 @@ def test_max_calls_exit_2_with_advice(tmp_path: Path, fake: Fake) -> None:
     again = estimate(tmp_path, "--max-calls", "100000")
     assert again.exit_code == 0, again.output
     assert fake.calls == 300
-    assert "(5 cached)" in again.stderr
+    assert ", 5 cached," in again.stderr
 
 
 def test_no_cache_and_cache_dir(tmp_path: Path, fake: Fake) -> None:
@@ -234,3 +234,26 @@ def test_scale_mismatch_with_the_judge_kind_exits_2_before_any_call(
         assert result.exit_code == 2, result.output
         assert "ordinal" in result.stderr
     assert fake.calls == 0
+
+
+def test_levels_with_judge_is_refused(tmp_path: Path, fake: Fake) -> None:
+    # Issue #16: --levels was silently ignored with --judge.
+    result = runner.invoke(
+        app,
+        ["validate", "--labels", LABELS, "--judge", judge_yaml(tmp_path), "--scale", "ordinal",
+         "--levels", "1-7"],
+    )  # fmt: skip
+    assert result.exit_code == 2
+    assert "--levels" in result.stderr and "judge.yaml" in result.stderr
+    assert fake.calls == 0
+
+
+def test_planned_calls_line_separates_cached_and_retries(tmp_path: Path, fake: Fake) -> None:
+    # Issue #21: say what is cached, what is left, and the most calls retries could take.
+    first = estimate(tmp_path)
+    assert first.exit_code == 0, first.output
+    assert "labelled items: 300 verdicts needed, 0 cached, 300 to fetch" in first.stderr
+    assert "at most 600 calls" in first.stderr
+    again = estimate(tmp_path)
+    assert "labelled items: 300 verdicts needed, 300 cached, 0 to fetch" in again.stderr
+    assert "at most 0 calls" in again.stderr

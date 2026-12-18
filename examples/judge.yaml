@@ -1,0 +1,19 @@
+# A binary LLM judge for examples/labels.jsonl. Needs: pip install "judge-checker[llm]"
+#
+#   export OPENAI_API_KEY=...
+#   judge-checker validate --labels examples/labels.jsonl --judge examples/judge.yaml --runs 3
+#
+# Every key is described in the README ("Running a judge").
+
+id: correctness-v1        # names the judge in the card and the cache; change it when the prompt changes
+model: gpt-4o-mini        # any LiteLLM model name
+kind: binary              # binary, ordinal (needs levels), nominal (needs labels) or pairwise
+prompt: |
+  Question: {{input}}
+  Answer: {{output}}
+
+  Is the answer correct? Reply with exactly one word: pass or fail.
+temperature: 0.0
+seed: 7                   # run n uses seed 7 + n
+max_tokens: 64
+api_key_env: OPENAI_API_KEY   # the provider's standard variable name; LiteLLM reads the key from it

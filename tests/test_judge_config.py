@@ -146,3 +146,43 @@ def test_completion_argument_is_passed_through(tmp_path: Path) -> None:
 
     judge = load_judge(write(tmp_path, MINIMAL), completion=fake)
     assert judge(Item(id="a", output="x")).label == 0
+
+
+@pytest.mark.parametrize(
+    ("extra", "match"),
+    [
+        ("max_tokens: 0", "max_tokens must be 1 or more"),
+        ("temperature: -1", "temperature must be 0 or more"),
+        ("timeout: 0", "timeout must be more than 0"),
+        ("levels: [1, 5]", "levels only applies to ordinal"),
+        ("labels: [a, b]", "labels only applies to nominal"),
+        ("kind: nominal\nlabels: [Cat, cat]", "differ only in case"),
+        ("kind: pairwise", r"\{\{output_b\}\}"),
+    ],
+)
+def test_invalid_values_name_the_file(tmp_path: Path, extra: str, match: str) -> None:
+    # Issue #17.
+    with pytest.raises(InputError, match=r"judge\.yaml: .*" + match):
+        load_judge(write(tmp_path, MINIMAL + extra + "\n"))
+
+
+def test_duplicate_key_is_refused_with_its_line(tmp_path: Path) -> None:
+    # Issue #17: PyYAML keeps the last of two equal keys; we refuse them.
+    text = "id: a\nmodel: first\nmodel: second\nprompt: '{{output}}'\n"
+    with pytest.raises(InputError, match=r"judge\.yaml line 3: duplicate key 'model'"):
+        load_judge(write(tmp_path, text))
+
+
+def test_example_judge_yaml_loads_and_runs() -> None:
+    # Issue #20: the example in examples/ stays a working judge file.
+    example = Path(__file__).resolve().parent.parent / "examples" / "judge.yaml"
+
+    def fake(**kwargs: Any) -> Any:
+        assert "{{" not in kwargs["messages"][0]["content"]
+        return {"choices": [{"message": {"content": "Verdict: pass"}}]}
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+        judge = load_judge(example, completion=fake)
+    assert judge.kind == "binary" and judge.api_key_env == "OPENAI_API_KEY"
+    assert judge(Item(id="a", input="2+2?", output="4")).label == 1

@@ -366,8 +366,10 @@ prompt: |
   Is the answer correct? Reply with exactly one word: pass or fail.
 temperature: 0.0
 seed: 7
-api_key_env: OPENAI_API_KEY   # the variable's name; the key itself is never stored
+api_key_env: OPENAI_API_KEY   # the provider's standard variable name; the key is never stored
 ```
+
+[`examples/judge.yaml`](examples/judge.yaml) is a commented copy to start from.
 
 ```bash
 export OPENAI_API_KEY=...
@@ -379,8 +381,9 @@ judge-checker estimate --labels labels.jsonl --judge judge.yaml --test prod.json
 (`prod.jsonl` needs `id` and `output` columns, no labels), then writes one judge card:
 agreement with the humans, consistency across runs, the corrected pass rate on the test items
 and how many more labels would tighten it. `validate --labels labels.jsonl --judge judge.yaml`
-does the same without a test set. Before the first call it prints how many calls the run needs
-and how many are already cached.
+does the same without a test set. Before the first call it prints how many verdicts the run
+needs, how many are already cached, and the most calls the rest could take (an unreadable
+reply is asked again once, so up to two calls per verdict).
 
 - **Placeholders** are `{{input}}`, `{{output}}`, `{{reference}}` and, for pairwise judges,
   `{{output_b}}`. Single braces are left alone, so JSON in a prompt needs no escaping.
@@ -393,7 +396,13 @@ and how many are already cached.
   guessed: the judge is asked once more, then the run stops with an error naming the item.
   `parse: 'VERDICT:\s*(\w+)'` reads the verdict from a capture group instead. Other keys:
   `kind`, `max_tokens` (64), `timeout` (60), `num_retries` (2). The run's `--scale` follows the
-  judge's `kind`.
+  judge's `kind` and its ordinal scale comes from the judge's `levels`, so `--levels` is
+  refused with `--judge`.
+- **Checked before any call.** Unknown or repeated keys, `levels` or `labels` on a kind that
+  does not use them, labels that differ only in case, a pairwise prompt without both
+  `{{output}}` and `{{output_b}}`, a `temperature` below 0, a `timeout` of 0 or less and a
+  `max_tokens` below 1 are each refused with an error naming the key (and the line, for a
+  repeated key).
 - **Cost control.** `--max-calls N` stops the run before call N+1 (a retry included); only
   calls not served from the cache count. Finished verdicts stay in the cache, so the same command with a higher cap
   continues where it stopped. `--no-cache` and `--cache-dir DIR` control the cache.
@@ -401,9 +410,14 @@ and how many are already cached.
   identical. At `temperature: 0` many models still answer the same way every run, so expect a
   flip rate near 0; the card records the temperature and seed next to the consistency numbers.
   `--fail-over-flip-rate 0.1` fails a CI job when the judge flips on more than 10% of items.
-- **Keys.** LiteLLM reads the key from the environment. judge-checker never stores it, and
-  removes it (and any environment value whose name ends in KEY, TOKEN, SECRET or PASSWORD)
-  from error messages.
+- **Keys.** LiteLLM reads the key from the environment under the provider's standard name
+  (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and so on; see
+  [LiteLLM's provider list](https://docs.litellm.ai/docs/providers)), so `api_key_env` must be
+  that name. judge-checker only checks that the variable is set before the first call; it does
+  not pass the key on, so a custom name such as `MY_KEY` passes the check and then fails at the
+  provider. judge-checker never stores the key, and removes it (and any environment value
+  whose name ends in KEY, TOKEN, SECRET or PASSWORD) from error messages. A provider response
+  that is not a chat completion stops the run at once with an error describing its shape.
 
 The same from Python, here with a stand-in for the model so it runs offline:
 
