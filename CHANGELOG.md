@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- Support for Python 3.10, which reached end of life in October 2026. judge-checker now needs
+  Python 3.11 or newer; 0.1.1 still installs on 3.10. This also clears the security advisories
+  for the `filelock` version locked for 3.10 (a dependency of the optional `llm` extra and dev
+  tools), for which no fixed release supports 3.10.
+
 ### Added
 
 - `LLMJudge`: a prompt template and any LiteLLM model, with strict reply parsing (the last line

@@ -6,7 +6,7 @@ tests the result.
 
 ## Before tagging
 
-1. Merge the release pull request into `main` and let CI pass (lint, types, tests on Python 3.10
+1. Merge the release pull request into `main` and let CI pass (lint, types, tests on Python 3.11
    to 3.13, the `stats/` coverage gate, and the `release-check` job).
 2. In `CHANGELOG.md`, change `## [<version>] - unreleased` to the release date and commit it.
 3. On a clean checkout of `main`, run the release check with `--release`:
