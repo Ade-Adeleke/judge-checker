@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Support for Python 3.14 and 3.15: tested in CI on Linux and macOS, and listed in the
+  package classifiers.
 - `LLMJudge`: a prompt template and any LiteLLM model, with strict reply parsing (the last line
   holding a verdict decides; rubric numbers and trailing explanations are ignored; both
   verdicts or a negated verdict is an error), one retry, provider seed
