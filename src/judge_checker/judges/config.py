@@ -56,6 +56,13 @@ def _whole(data: dict[str, Any], key: str, name: str, default: int | None) -> in
     return value
 
 
+def _count(data: dict[str, Any], key: str, name: str, default: int) -> int:
+    value = _whole(data, key, name, default)
+    if value is None:  # an explicit `key: null`
+        raise InputError(f"{name}: {key} must be a whole number, got null")
+    return value
+
+
 def _levels(value: Any, name: str) -> tuple[int, int] | None:
     if value is None:
         return None
@@ -78,20 +85,49 @@ def _labels(value: Any, name: str) -> list[str] | None:
     return value
 
 
+def _strict_loader(yaml: Any, name: str) -> Any:
+    """Return a ``yaml.SafeLoader`` that refuses a key given twice in one mapping."""
+
+    class StrictLoader(yaml.SafeLoader):  # type: ignore[misc]
+        pass
+
+    def mapping(loader: Any, node: Any, deep: bool = False) -> Any:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            try:
+                repeated = key in seen
+            except TypeError:  # an unhashable key: construct_mapping reports it
+                continue
+            if repeated:
+                raise InputError(
+                    f"{name} line {key_node.start_mark.line + 1}: duplicate key {key!r}; "
+                    "give each key once"
+                )
+            seen.add(key)
+        return loader.construct_mapping(node, deep=deep)
+
+    StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    return StrictLoader
+
+
 def load_judge(path: str | os.PathLike[str], *, completion: Completion | None = None) -> LLMJudge:
     r"""Build an :class:`LLMJudge` from a YAML file.
 
     Required keys: ``id``, ``model`` and ``prompt`` (or ``prompt_file``, relative to the
     YAML). Optional: ``kind``, ``temperature``, ``seed``, ``max_tokens``, ``timeout``,
     ``num_retries``, ``api_key_env``, ``levels`` (ordinal), ``labels`` (nominal) and
-    ``parse``. ``completion`` replaces ``litellm.completion`` (for tests and offline use).
+    ``parse``. ``api_key_env`` must be the provider's standard variable name (such as
+    ``OPENAI_API_KEY``), which LiteLLM reads the key from. ``completion`` replaces
+    ``litellm.completion`` (for tests and offline use). See ``examples/judge.yaml``.
     Needs the ``llm`` extra (``pip install "judge-checker[llm]"``).
 
     Raises
     ------
     InputError
-        For a missing or unreadable file, YAML syntax errors (with the line), unknown keys
-        and values of the wrong type, each naming the key.
+        For a missing or unreadable file, YAML syntax errors and duplicate keys (with the
+        line), unknown keys, and values of the wrong type or out of range, each naming the
+        key.
 
     Examples
     --------
@@ -116,7 +152,7 @@ def load_judge(path: str | os.PathLike[str], *, completion: Completion | None = 
             f"cannot read the judge file {source}: {error.strerror or error}"
         ) from error
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_strict_loader(yaml, name))  # noqa: S506 (a SafeLoader)
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         where = f" line {mark.line + 1}" if mark is not None else ""
@@ -160,9 +196,9 @@ def load_judge(path: str | os.PathLike[str], *, completion: Completion | None = 
             parse=_text(data, "parse", name),
             temperature=_number(data, "temperature", name, 0.0),
             seed=_whole(data, "seed", name, None),
-            max_tokens=_whole(data, "max_tokens", name, 64) or 64,
+            max_tokens=_count(data, "max_tokens", name, 64),
             timeout=_number(data, "timeout", name, 60.0),
-            num_retries=_whole(data, "num_retries", name, 2) or 0,
+            num_retries=_count(data, "num_retries", name, 2),
             api_key_env=_text(data, "api_key_env", name),
             completion=completion,
         )

@@ -148,13 +148,7 @@ def run_judge(
         return n_calls if now is None or start_counter is None else now - start_counter
 
     def stopped() -> JudgeError:
-        advice = (
-            f"; {len(verdicts)} verdicts so far are saved in the cache, so running "
-            "again with a higher max_calls continues from here"
-            if store is not None
-            else "; raise max_calls to finish the run"
-        )
-        return JudgeError(f"stopped after {spent()} judge calls (max_calls={max_calls}){advice}")
+        return _Stopped(spent(), max_calls, len(verdicts), cached=store is not None)
 
     # A judge that counts its own calls (LLMJudge) also stops a retry at the cap.
     has_ceiling = hasattr(judge, "call_ceiling") and start_counter is not None
@@ -225,6 +219,24 @@ def run_judge(
         judge_id=judge.id,
         params=dict(getattr(judge, "params", None) or {}),
     )
+
+
+class _Stopped(JudgeError):
+    """``max_calls`` was reached; keeps the numbers so a caller can restate the whole cap."""
+
+    def __init__(self, calls: int, cap: int | None, saved: int, *, cached: bool) -> None:
+        self.calls, self.cap, self.saved, self.cached = calls, cap, saved, cached
+        advice = (
+            f"; {saved} verdicts so far are saved in the cache, so running again with a "
+            "higher max_calls continues from here"
+            if cached
+            else "; raise max_calls to finish the run"
+        )
+        super().__init__(f"stopped after {calls} judge calls (max_calls={cap}){advice}")
+
+    def after(self, calls: int, saved: int, cap: int | None) -> _Stopped:
+        """Restate this stop after an earlier run of ``calls`` calls and ``saved`` verdicts."""
+        return _Stopped(self.calls + calls, cap, self.saved + saved, cached=self.cached)
 
 
 def _counter(judge: Judge) -> int | None:

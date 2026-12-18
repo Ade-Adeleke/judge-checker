@@ -17,6 +17,7 @@ from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import load_items, load_labels
 from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
+from judge_checker.judges.llm import _ATTEMPTS
 from judge_checker.judges.runner import plan_calls
 
 app = typer.Typer(
@@ -198,6 +199,11 @@ def validate_command(
         or fail_over_flip_rate is not None
     ):
         _fail("--runs, --max-calls, --no-cache, --cache-dir and --fail-over-flip-rate need --judge")
+    if judge is not None and levels is not None:
+        _fail(
+            f"--levels does not apply with --judge: the scale comes from the judge; set "
+            f"levels: [MIN, MAX] in {judge.name}"
+        )
     if judge is not None:
         _live(
             labels=labels, judge_path=judge, test=None, runs=runs, out=out, fmt=fmt, seed=seed,
@@ -317,9 +323,11 @@ def _live(
         for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
             if these:
                 total, cached = plan_calls(judge, these, runs=n_runs, cache=cache)  # type: ignore[arg-type]
+                to_fetch = total - cached
                 typer.echo(
-                    f"judge {judge.id} ({judge.model}), {what} items: up to {total} calls "
-                    f"({cached} cached)",
+                    f"judge {judge.id} ({judge.model}), {what} items: {total} verdicts needed, "
+                    f"{cached} cached, {to_fetch} to fetch (at most {to_fetch * _ATTEMPTS} "
+                    "calls, as an unreadable reply is asked again once)",
                     err=True,
                 )
         try:

@@ -26,7 +26,7 @@ from judge_checker.io import (
 from judge_checker.judges.base import Judge
 from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.llm import LLMJudge
-from judge_checker.judges.runner import run_judge, save_verdicts
+from judge_checker.judges.runner import _Stopped, run_judge, save_verdicts
 from judge_checker.models import LabelSet, Verdict
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
@@ -643,9 +643,12 @@ def estimate(
     test_run = None
     if test_items is not None:
         remaining = None if max_calls is None else max(max_calls - spent, 0)
-        test_run = run_judge(
-            judge, test_items, runs=1, kind=scale, cache=cache, max_calls=remaining
-        )
+        try:
+            test_run = run_judge(
+                judge, test_items, runs=1, kind=scale, cache=cache, max_calls=remaining
+            )
+        except _Stopped as stop:  # name the cap the caller set, and count both runs
+            raise stop.after(spent, len(calibration.verdicts), max_calls) from None
 
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(out_verdicts) if out_verdicts is not None else Path(scratch)

@@ -29,6 +29,17 @@ All notable changes to this project are documented here. The format follows
 - Cost control: a planned-calls line before any call, `--max-calls` (also `run_judge(...,
   max_calls=)`, resumable from the cache) and `plan_calls()`, plus `--no-cache` and
   `--cache-dir`.
+- `examples/judge.yaml`, a commented binary judge to start from.
+- Stricter judge settings, checked before any call: repeated `judge.yaml` keys (with the line),
+  `levels` or `labels` on a kind that does not use them, labels that differ only in case, a
+  pairwise prompt without both `{{output}}` and `{{output_b}}`, a negative `temperature`, a
+  `timeout` of 0 or less and a `max_tokens` below 1 (0 was silently replaced by 64);
+  `validate --judge` refuses `--levels`, which it used to ignore.
+- Clearer run messages: the planned-calls line says how many verdicts are needed, cached and
+  left to fetch, and the most calls that could take; when `estimate` reaches `max_calls` in the
+  test run, the message names the whole cap and counts the calls from both runs; a provider
+  response that is not a chat completion fails at once with its shape, instead of being retried
+  as an "empty reply". The docs say `api_key_env` must be the provider's standard variable name.
 - The judge card gains optional `corrected_pass_rate`, `label_budget`, `consistency` and
   `judge_settings` sections (left out when absent; `schema_version` stays "1") and a
   `--fail-over-flip-rate` gate.
