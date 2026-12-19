@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Removed
 
 - Support for Python 3.10, which reached end of life in October 2026. judge-checker now needs
