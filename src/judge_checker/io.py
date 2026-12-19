@@ -715,3 +715,23 @@ def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.floa
 
 def _first(ids: list[str]) -> str:
     return ", ".join(ids[:5])
+
+
+def load_trials(path: str | os.PathLike[str]) -> dict[str, list[int]]:
+    r"""Group binary trials by task.
+
+    Examples
+    --------
+    >>> import tempfile
+    >>> p = Path(tempfile.mkdtemp()) / "trials.csv"
+    >>> _ = p.write_text("id,label\na,pass\na,fail\n")
+    >>> load_trials(p)
+    {'a': [1, 0]}
+    """
+    trials: dict[str, list[int]] = {}
+    for line, row in read_records(path):
+        where = f"{Path(path).name} line {line}"
+        task = _record_id(row, where)
+        label = parse_label("binary", row.get("label"), where=where)
+        trials.setdefault(task, []).append(int(label))
+    return trials
