@@ -103,6 +103,21 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
   bootstrap that reproduces the vectorised one. 100,000 items by 5 runs with 1,000 bootstrap
   draws is timed in `tests/test_performance.py`.
 
+## Agent reliability (pass@k and pass^k)
+
+For a task with `c` successes in `n` trials, draw `k` trials without replacement
+(`1 <= k <= n`). Of the `C(n,k)` equally likely subsets, `C(n-c,k)` contain only failures
+and `C(c,k)` contain only successes. A count is zero if fewer than `k` trials qualify.
+
+- **pass@k** estimates the chance of at least one success as `1 - C(n-c,k)/C(n,k)`
+  (Chen et al., 2021, Eq. 1).
+- **pass^k** estimates the chance of success on every attempt as `C(c,k)/C(n,k)`.
+
+Average each score over tasks with equal weight. For percentile intervals, resample
+whole tasks with replacement and recompute both means on the same draws. This assumes
+independent tasks. The intervals describe variation across tasks and exclude uncertainty
+in each task's own score. With a single task, both bounds equal its score.
+
 ## Reading a judge's reply
 
 `LLMJudge` turns a model's free-text reply into a label with fixed rules
@@ -159,6 +174,7 @@ error, never a guess.
 
 ## References
 
+- Chen et al. (2021), "Evaluating Large Language Models Trained on Code", arXiv 2107.03374.
 - Lee et al., "How to Correctly Report LLM-as-a-Judge Evaluations", arXiv 2511.21140.
 - Rogan, W. J. and Gladen, B. (1978), "Estimating prevalence from the results of a screening
   test", American Journal of Epidemiology 107.

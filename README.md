@@ -474,6 +474,14 @@ b,pass
 judge-checker reliability --trials trials.csv --k 2 --format md,json --out results
 ```
 
+In Python, use the same file with the public API.
+
+```python
+from judge_checker import check_reliability, load_trials
+
+card = check_reliability(load_trials("trials.csv"), k=2)
+```
+
 For these two tasks, **pass@2** (at least one success) is 1 and **pass^2** (two successes)
 is 0.5. Each task gets equal weight. With `c` successes in `n` trials, the estimates are
 `1 - C(n-c,k)/C(n,k)` and `C(c,k)/C(n,k)`, counting subsets without replacement. Every

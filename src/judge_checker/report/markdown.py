@@ -302,8 +302,8 @@ def render_reliability(card: ReliabilityCard) -> str:
 
     Examples
     --------
-    >>> from judge_checker.stats.reliability import reliability
-    >>> render_reliability(reliability({"a": [1]}, k=1)).splitlines()[0]
+    >>> from judge_checker.stats.reliability import check_reliability
+    >>> render_reliability(check_reliability({"a": [1]}, k=1)).splitlines()[0]
     '# Agent reliability'
     """
     at, every = card.pass_at_k, card.pass_power_k

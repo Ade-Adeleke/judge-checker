@@ -19,7 +19,7 @@ from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
 from judge_checker.judges.llm import _ATTEMPTS
 from judge_checker.judges.runner import plan_calls
-from judge_checker.stats.reliability import ReliabilityCard, reliability
+from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 app = typer.Typer(
     add_completion=False,
@@ -442,7 +442,9 @@ def estimate_command(
 @app.command("reliability")
 def reliability_command(
     trials: Annotated[Path, typer.Option(help="One id,label row per trial (.jsonl or .csv).")],
-    k: Annotated[int, typer.Option("--k", help="Number of attempts per task.")],
+    k: Annotated[
+        int, typer.Option("--k", help="k in pass@k and pass^k. Every task needs at least k trials.")
+    ],
     out: Annotated[Path | None, typer.Option(help="Directory for card.json / card.md.")] = None,
     fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
     seed: int = 0,
@@ -458,8 +460,10 @@ def reliability_command(
     0
     """
     formats = _parse_formats(fmt)
+    if out is None and len(formats) > 1:
+        _fail("several formats need --out DIR; or choose one with --format json|md")
     try:
-        card = reliability(load_trials(trials), k=k, bootstrap=bootstrap, seed=seed, ci=ci)
+        card = check_reliability(load_trials(trials), k=k, bootstrap=bootstrap, seed=seed, ci=ci)
         _write(card, out, formats)
     except InputError as exc:
         _fail(str(exc))
