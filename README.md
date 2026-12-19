@@ -4,14 +4,14 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.1 is released.** Install it with `pip install judge-checker`. You can validate a
-> judge you have already run against human labels on pass/fail, ordinal (for example 1 to 5),
-> nominal and pairwise (A/B/tie) scales, from one annotator or several: `judge-checker validate`
-> writes a judge card (JSON and Markdown). From Python you can also correct a pass rate for the
-> judge's error rate (`correct_pass_rate`), run your own judge function with a verdict cache
-> (`run_judge`) and measure how repeatable it is (`check_consistency`). Unreleased: describe an
-> LLM judge in a YAML file and get agreement, consistency and a corrected pass rate from one
-> command (`judge-checker estimate`). Bias probes are planned.
+> **Status: v0.2 is released.** Install it with `pip install judge-checker`, or
+> `pip install "judge-checker[llm]"` to run LLM judges. Validate a judge you have already run
+> against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
+> scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
+> a YAML file and get agreement, consistency across runs and a pass rate corrected for the
+> judge's error rate from one command (`judge-checker estimate`). Each run writes a judge card
+> (JSON and Markdown). Bias probes come next: see the
+> [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
 
@@ -509,9 +509,11 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-- Bias probes (position, length, self-preference)
-- Adapters for Inspect, DeepEval, Promptfoo and MLflow
-- HTML report and README badge
+Next is v0.3, bias probes (position, length and self-preference). After that come adapters for
+Inspect, DeepEval, Promptfoo and MLflow (v0.4), then pass@k and pass^k for agents, an HTML card
+and a README badge (v0.5), and a stable API with a docs site (v1.0). The
+[roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
+its milestone. Ideas and requests are welcome as new issues.
 
 ## Development
 
