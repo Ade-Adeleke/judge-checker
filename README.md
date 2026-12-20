@@ -10,7 +10,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
 > a YAML file and get agreement, consistency across runs and a pass rate corrected for the
 > judge's error rate from one command (`judge-checker estimate`). Each run writes a judge card
-> (JSON and Markdown). Bias probes come next: see the
+> (JSON and Markdown). For agents, `judge-checker reliability` reports pass@k and pass^k from
+> repeated trials. Bias probes come next: see the
 > [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
