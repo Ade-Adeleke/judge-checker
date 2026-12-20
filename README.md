@@ -11,8 +11,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > a YAML file and get agreement, consistency across runs and a pass rate corrected for the
 > judge's error rate from one command (`judge-checker estimate`). Each run writes a judge card
 > (JSON and Markdown). For agents, `judge-checker reliability` reports pass@k and pass^k from
-> repeated trials. Bias probes come next: see the
-> [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
+> repeated trials. Unreleased: bias probes (`judge-checker probe`) for position, length and
+> self-preference. See the [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
 
@@ -459,6 +459,65 @@ This stand-in judge is perfectly consistent (it never flips) and nearly useless 
 0.07): consistency is necessary for trust, not sufficient. `load_judge("judge.yaml")` builds the
 same `LLMJudge` from a file; pass `test="prod.jsonl"` to `estimate` for the corrected pass rate.
 
+## Bias probes
+
+A probe changes something that should not matter, runs the judge again, and reports how far
+its verdicts moved, with an interval:
+
+- **position** (pairwise judges): swaps responses A and B. A fair judge's verdict swaps too;
+  the card reports how often it did not, and which slot the judge favours.
+- **length**: pads each response with neutral filler (`--pad 0.25` adds a quarter more words)
+  from a fixed list of sentences that say nothing about the answer. Many fail-to-pass changes
+  is a verbosity bias.
+- **self-preference** (binary and ordinal judges): needs a column naming the model that wrote
+  each answer (`--generator-field`, default `generator`). Comparing raw pass rates would
+  confuse bias with quality, so the probe compares how far the judge out-passes the humans on
+  its own model family's answers (`gpt`, `claude`, ... from the model name, or
+  `--judge-family`) with how far it out-passes them on other families'. No extra calls.
+
+```bash
+judge-checker probe --labels labels.jsonl --judge judge.yaml \
+    --probes position,length,self-preference --out card/ --format json,md
+```
+
+Leave out `--probes` to run every probe that applies. Before any call it prints the calls the
+normal run and each probe need; probe calls go through the same cache and `--max-calls` cap as
+`estimate`, so a stopped run continues where it left off. The card is the usual judge card plus
+a "Bias probes" section: each probe's headline with its interval, its direction in words, its
+details and up to five items that changed. With `--runs 2` the card also shows the judge's flip
+rate with nothing changed, the noise floor: probe flip rates near it may be noise, not bias.
+`--fail-over-bias 0.1` fails a CI job when any probe's headline is above 0.1.
+
+From Python, here with a stand-in judge so it runs offline:
+
+```python
+from judge_checker import CallableJudge, probe
+
+
+def wordy_judge(item):
+    """A stand-in judge with a verbosity bias: it passes anything over 12 words."""
+    return "pass" if len(item.output.split()) > 12 else "fail"
+
+
+judge = CallableJudge(wordy_judge, id="wordy")
+card = probe("examples/corrected_labels.jsonl", judge, probes=["length"], pad=4.0, cache=None)
+length = card.probes[0]
+h = length.headline
+print(f"flip rate {h.value:.3f} (95% CI {h.ci_low:.3f} to {h.ci_high:.3f})")
+print(length.direction)
+```
+
+```text
+flip rate 1.000 (95% CI 0.987 to 1.000)
+more passes when padded (300 fail to pass, 0 pass to fail)
+```
+
+`probes=` also takes your own probe: any object with a `name` and `check`, `perturb` and
+`measure` methods (the `judge_checker.Probe` protocol). It never calls the judge itself:
+`perturb` returns changed copies of the items and `probe()` runs them, so caching, the call cap
+and the planned-calls line work for custom probes too. Methods are in
+[docs/methods.md](docs/methods.md#bias-probes).
+
 ## Agent reliability from repeated trials
 
 Give each attempt its own row in `trials.csv` (or a JSONL object with the same fields).
@@ -546,8 +605,8 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-Next is v0.3, bias probes (position, length and self-preference). After that come adapters for
-Inspect, DeepEval, Promptfoo and MLflow (v0.4), then an HTML card
+Bias probes (position, length and self-preference) are on `main` for v0.3. After that come
+adapters for Inspect, DeepEval, Promptfoo and MLflow (v0.4), then an HTML card
 and a README badge (v0.5), and a stable API with a docs site (v1.0). The
 [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
 its milestone. Ideas and requests are welcome as new issues.
