@@ -118,6 +118,22 @@ whole tasks with replacement and recompute both means on the same draws. This as
 independent tasks. The intervals describe variation across tasks and exclude uncertainty
 in each task's own score. With a single task, both bounds equal its score.
 
+## Bias probes
+
+A probe changes something that should not matter, runs the judge again on the changed items
+(through the verdict cache and the call cap), and reports how far the verdicts moved. Each
+headline comes with an interval. Run `--runs 2` as well to see the judge's flip rate with
+nothing changed: flips at that rate are noise, not bias.
+
+### Position bias
+
+For pairwise judges only. Responses A and B are swapped on every item. A consistent judge's
+verdict swaps too: A becomes B, B becomes A, and a tie stays a tie. The headline is the share
+of items that are not consistent, with a Wilson interval. `kept_a` counts items where the
+judge picked the first slot both times (it favours position, not content), `kept_b` the second
+slot, and `tie_changed` items with a tie on one side only. Zheng et al. (2023) describe
+position bias in LLM judges.
+
 ## Reading a judge's reply
 
 `LLMJudge` turns a model's free-text reply into a label with fixed rules
@@ -176,6 +192,8 @@ error, never a guess.
 
 - Chen et al. (2021), "Evaluating Large Language Models Trained on Code", arXiv 2107.03374.
 - Lee et al., "How to Correctly Report LLM-as-a-Judge Evaluations", arXiv 2511.21140.
+- Zheng et al. (2023), "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+  arXiv 2306.05685.
 - Rogan, W. J. and Gladen, B. (1978), "Estimating prevalence from the results of a screening
   test", American Journal of Epidemiology 107.
 - Agresti, A. and Caffo, B. (2000), "Simple and effective confidence intervals for proportions

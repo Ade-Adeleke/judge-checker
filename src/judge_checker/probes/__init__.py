@@ -7,5 +7,6 @@ from judge_checker.probes.base import (
     ProbeResult,
     ProbeSetup,
 )
+from judge_checker.probes.position import PositionProbe
 
-__all__ = ["Probe", "ProbeContext", "ProbeExample", "ProbeResult", "ProbeSetup"]
+__all__ = ["PositionProbe", "Probe", "ProbeContext", "ProbeExample", "ProbeResult", "ProbeSetup"]
