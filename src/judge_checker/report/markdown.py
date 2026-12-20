@@ -198,7 +198,9 @@ def _probe_lines(card: JudgeCard, level: str) -> list[str]:
         lines += ["", f"### {_text(r.name)}", ""]
         details = [f"{name}: {count}" for name, count in r.counts.items()]
         details += [
-            f"{name}: {_number(e.value)} ({_interval(e)}, n {e.n})"
+            f"{name}: undefined (n {e.n})"
+            if math.isnan(e.value)
+            else f"{name}: {_number(e.value)} ({_interval(e)}, n {e.n})"
             for name, e in r.estimates.items()
         ]
         if r.p_value is not None:

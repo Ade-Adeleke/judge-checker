@@ -266,11 +266,11 @@ class SelfPreferenceProbe:
         gap = headline.value
         if gap > 0:
             direction = (
-                f"the judge out-passes the humans by {gap:+.2f} more on its own family's answers"
+                f"the judge out-passes the humans by {gap:.2f} more on its own family's answers"
             )
         elif gap < 0:
             direction = (
-                f"the judge out-passes the humans by {gap:+.2f} less on its own family's answers"
+                f"the judge out-passes the humans by {-gap:.2f} less on its own family's answers"
             )
         else:
             direction = "no difference between its own family's answers and others'"

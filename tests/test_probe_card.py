@@ -103,3 +103,16 @@ def test_undefined_headline_fails_the_gate() -> None:
     r.headline = Estimate(value=math.nan, ci_low=math.nan, ci_high=math.nan, method="wilson", n=0)
     (gate,) = probe_gates([r], 0.5)
     assert not gate.passed
+
+
+def test_undefined_estimate_shows_its_count_without_an_interval() -> None:
+    nan = float("nan")
+    r = result()
+    r.estimates = {
+        "toward_padded": Estimate(value=nan, ci_low=nan, ci_high=nan, method="wilson", n=0)
+    }
+    c = card()
+    c.probes = [r]
+    text = c.to_markdown()
+    assert "- toward_padded: undefined (n 0)" in text
+    assert "undefined (undefined" not in text

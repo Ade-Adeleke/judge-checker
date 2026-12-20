@@ -82,7 +82,7 @@ def test_hand_worked_gap() -> None:
     # pooled false-pass 1/4: z = 0.5 / sqrt(0.25*0.75*(1/2+1/2)) = 1.1547, p = 0.2482
     assert r.p_value == pytest.approx(0.2482, abs=1e-4)
     assert r.direction == (
-        "the judge out-passes the humans by +0.25 more on its own family's answers"
+        "the judge out-passes the humans by 0.25 more on its own family's answers"
     )
     assert [(e.id, e.before, e.after) for e in r.examples] == [("i00", "fail", "pass")]
     assert any("fewer than 20" in w for w in r.warnings)
@@ -113,7 +113,7 @@ def test_negative_gap_and_ordinal() -> None:
     )
     assert r.headline is not None and r.headline.value == pytest.approx(-1.5)
     assert r.p_value is None and "false_pass_own" not in r.estimates
-    assert r.direction.endswith("by -1.50 less on its own family's answers")
+    assert r.direction.endswith("by 1.50 less on its own family's answers")
 
 
 def test_one_family_only_is_skipped() -> None:
