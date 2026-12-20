@@ -7,7 +7,7 @@ from judge_checker._version import __version__
 from judge_checker.api import check_consistency, correct_pass_rate, estimate, validate
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError, JudgeError
-from judge_checker.io import align_verdicts, load_labels, load_verdicts
+from judge_checker.io import align_verdicts, load_labels, load_trials, load_verdicts
 from judge_checker.judges import (
     CallableJudge,
     Judge,
@@ -28,6 +28,7 @@ from judge_checker.stats.agreement import (
 from judge_checker.stats.categorical import CategoricalAgreement, categorical_agreement
 from judge_checker.stats.consistency import Consistency
 from judge_checker.stats.correction import CorrectedPassRate, LabelBudget
+from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 __all__ = [
     "CallableJudge",
@@ -36,9 +37,11 @@ __all__ = [
     "LLMJudge",
     "load_judge",
     "JudgeError",
+    "ReliabilityCard",
     "RunResult",
     "VerdictCache",
     "check_consistency",
+    "check_reliability",
     "estimate",
     "run_judge",
     "save_verdicts",
@@ -62,5 +65,6 @@ __all__ = [
     "__version__",
     "align_verdicts",
     "load_labels",
+    "load_trials",
     "load_verdicts",
 ]

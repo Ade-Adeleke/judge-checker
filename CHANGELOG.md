@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `judge-checker reliability` and `check_reliability()` report pass@k and pass^k, task bootstrap intervals,
+  per-task variance and the largest gaps from repeated agent trials.
+
 ## [0.2.0] - 2026-12-19
 
 ### Removed

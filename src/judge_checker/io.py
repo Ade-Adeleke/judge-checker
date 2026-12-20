@@ -268,6 +268,12 @@ def read_records(path: str | os.PathLike[str]) -> list[tuple[int, dict[str, Any]
     >>> read_records(p)
     [(1, {'id': 'a'})]
     """
+    return _read_records(path, empty_message="no rows found")
+
+
+def _read_records(
+    path: str | os.PathLike[str], *, empty_message: str
+) -> list[tuple[int, dict[str, Any]]]:
     p = Path(path)
     name = p.name
     suffix = p.suffix.lower()
@@ -284,7 +290,7 @@ def read_records(path: str | os.PathLike[str]) -> list[tuple[int, dict[str, Any]
         ) from exc
     records = _read_jsonl(text, name) if suffix == ".jsonl" else _read_csv(text, name)
     if not records:
-        raise InputError(f"{name}: no rows found")
+        raise InputError(f"{name}: {empty_message}")
     return records
 
 
@@ -715,3 +721,23 @@ def align_verdicts(labels: LabelSet, verdicts: list[Verdict]) -> NDArray[np.floa
 
 def _first(ids: list[str]) -> str:
     return ", ".join(ids[:5])
+
+
+def load_trials(path: str | os.PathLike[str]) -> dict[str, list[int]]:
+    r"""Group binary trials by task.
+
+    Examples
+    --------
+    >>> import tempfile
+    >>> p = Path(tempfile.mkdtemp()) / "trials.csv"
+    >>> _ = p.write_text("id,label\na,pass\na,fail\n")
+    >>> load_trials(p)
+    {'a': [1, 0]}
+    """
+    trials: dict[str, list[int]] = {}
+    for line, row in _read_records(path, empty_message="no trials found: add id,label rows"):
+        where = f"{Path(path).name} line {line}"
+        task = _record_id(row, where)
+        label = parse_label("binary", row.get("label"), where=where)
+        trials.setdefault(task, []).append(int(label))
+    return trials

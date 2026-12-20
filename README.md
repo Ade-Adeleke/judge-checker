@@ -458,6 +458,42 @@ This stand-in judge is perfectly consistent (it never flips) and nearly useless 
 0.07): consistency is necessary for trust, not sufficient. `load_judge("judge.yaml")` builds the
 same `LLMJudge` from a file; pass `test="prod.jsonl"` to `estimate` for the corrected pass rate.
 
+## Agent reliability from repeated trials
+
+Give each attempt its own row in `trials.csv` (or a JSONL object with the same fields).
+
+```csv
+id,label
+a,pass
+a,fail
+b,pass
+b,pass
+```
+
+```bash
+judge-checker reliability --trials trials.csv --k 2 --format md,json --out results
+```
+
+In Python, use the same file with the public API.
+
+```python
+from judge_checker import check_reliability, load_trials
+
+card = check_reliability(load_trials("trials.csv"), k=2)
+```
+
+For these two tasks, **pass@2** (at least one success) is 1 and **pass^2** (two successes)
+is 0.5. Each task gets equal weight. With `c` successes in `n` trials, the estimates are
+`1 - C(n-c,k)/C(n,k)` and `C(c,k)/C(n,k)`, counting subsets without replacement. Every
+task needs at least `k` trials. A missing outcome is an error. Each row counts as a trial,
+so remove accidental duplicates first.
+
+The card uses percentile intervals over resampled tasks (`--ci 0.95 --bootstrap 1000 --seed 0`).
+The intervals assume independent tasks and describe variability across tasks. With one task
+both interval endpoints equal its score.
+Markdown shows the ten largest gaps and JSON includes all tasks. Variance is the empirical
+variance of binary outcomes, `p(1-p)` for `p = c/n`.
+
 ## What is measured
 
 **Binary (pass/fail):** percent agreement (reported, but flagged as not chance-corrected),
@@ -510,7 +546,7 @@ annotators. `tests/test_performance.py` guards this.
 ## Planned
 
 Next is v0.3, bias probes (position, length and self-preference). After that come adapters for
-Inspect, DeepEval, Promptfoo and MLflow (v0.4), then pass@k and pass^k for agents, an HTML card
+Inspect, DeepEval, Promptfoo and MLflow (v0.4), then an HTML card
 and a README badge (v0.5), and a stable API with a docs site (v1.0). The
 [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
 its milestone. Ideas and requests are welcome as new issues.

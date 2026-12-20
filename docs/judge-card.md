@@ -101,3 +101,27 @@ For `label_kind` of `pairwise` the card is a nominal card (see above) whose `lev
 judge) even when a category never occurs. `weighted_kappa` is `null`, `alpha_level` is
 `nominal`, and the `--fail-under-kappa` gate uses `cohen_kappa`. Several annotators add
 `human_agreement` exactly as for nominal scales.
+
+## Agent reliability cards
+
+`judge-checker reliability` and `judge_checker.check_reliability()` produce a separate
+card for repeated trials. Look for `"card_type": "reliability"` in JSON. Existing judge
+cards do not have this field.
+
+| Field | Meaning |
+| --- | --- |
+| `card_type` | Always `"reliability"`. |
+| `schema_version` | Reliability card schema, currently `"1"`. |
+| `judge_checker_version` | Package version that wrote the card. |
+| `k` | Number of trials drawn per task, without replacement. |
+| `seed`, `bootstrap_resamples` | Random seed and number of task resamples. |
+| `pass_at_k`, `pass_power_k` | Mean probabilities of at least one success and of all successes, respectively. |
+| `tasks` | All tasks in descending order of `pass_at_k - pass_power_k`. |
+
+Each mean has a `value`, a task count `n`, a confidence level `ci_level`, bounds `ci_low`
+and `ci_high`, and a `method` of `"task bootstrap (percentile)"`. With `--bootstrap 0`,
+the bounds are `null` and the method is `"none"`.
+
+Each task has an `id`, counts of `trials` and `successes`, the empirical `variance` of
+its binary outcomes (`p(1-p)` for `p = successes/trials`), and numeric scores
+`pass_at_k` and `pass_power_k`. See [Methods](methods.md) for the estimators.

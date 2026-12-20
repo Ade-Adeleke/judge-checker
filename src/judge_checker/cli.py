@@ -1,4 +1,4 @@
-"""Command-line interface: ``judge-checker validate``, ``estimate`` and ``example``."""
+"""Commands: ``judge-checker validate``, ``estimate``, ``reliability``, ``example``."""
 
 from __future__ import annotations
 
@@ -14,11 +14,12 @@ from judge_checker._version import __version__
 from judge_checker.api import estimate, validate
 from judge_checker.card import JudgeCard
 from judge_checker.errors import InputError, JudgeError
-from judge_checker.io import load_items, load_labels
+from judge_checker.io import load_items, load_labels, load_trials
 from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
 from judge_checker.judges.llm import _ATTEMPTS
 from judge_checker.judges.runner import plan_calls
+from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 app = typer.Typer(
     add_completion=False,
@@ -246,7 +247,7 @@ def validate_command(
     _check_gates(card)
 
 
-def _write(card: JudgeCard, out: Path | None, formats: list[str]) -> None:
+def _write(card: JudgeCard | ReliabilityCard, out: Path | None, formats: list[str]) -> None:
     rendered = {"json": card.to_json, "md": card.to_markdown}
     if out is None:
         typer.echo(rendered[formats[0]](), nl=False)
@@ -436,3 +437,33 @@ def estimate_command(
         min_youden=min_youden, target_half_width=target_half_width,
         fail_under_kappa=fail_under_kappa, fail_over_flip_rate=fail_over_flip_rate,
     )  # fmt: skip
+
+
+@app.command("reliability")
+def reliability_command(
+    trials: Annotated[Path, typer.Option(help="One id,label row per trial (.jsonl or .csv).")],
+    k: Annotated[
+        int, typer.Option("--k", help="k in pass@k and pass^k. Every task needs at least k trials.")
+    ],
+    out: Annotated[Path | None, typer.Option(help="Directory for card.json / card.md.")] = None,
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    seed: int = 0,
+    ci: float = 0.95,
+    bootstrap: int = 1000,
+) -> None:
+    """Measure agent reliability from repeated binary trials.
+
+    Examples
+    --------
+    >>> from typer.testing import CliRunner
+    >>> CliRunner().invoke(app, ["reliability", "--help"]).exit_code
+    0
+    """
+    formats = _parse_formats(fmt)
+    if out is None and len(formats) > 1:
+        _fail("several formats need --out DIR; or choose one with --format json|md")
+    try:
+        card = check_reliability(load_trials(trials), k=k, bootstrap=bootstrap, seed=seed, ci=ci)
+        _write(card, out, formats)
+    except InputError as exc:
+        _fail(str(exc))

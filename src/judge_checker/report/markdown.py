@@ -11,6 +11,7 @@ from judge_checker.stats.categorical import CategoricalAgreement
 
 if TYPE_CHECKING:
     from judge_checker.card import JudgeCard
+    from judge_checker.stats.reliability import ReliabilityCard
 
 _MAX_MATRIX_CATEGORIES = 12
 
@@ -293,4 +294,39 @@ def render_markdown(card: JudgeCard) -> str:
     lines += ["", "## Methods", ""] + [
         f"- {name}: {_text(e.method)}" for name, e in rows + human_rows
     ]
+    return "\n".join(lines) + "\n"
+
+
+def render_reliability(card: ReliabilityCard) -> str:
+    """Render a reliability card as Markdown.
+
+    Examples
+    --------
+    >>> from judge_checker.stats.reliability import check_reliability
+    >>> render_reliability(check_reliability({"a": [1]}, k=1)).splitlines()[0]
+    '# Agent reliability'
+    """
+    at, every = card.pass_at_k, card.pass_power_k
+    lines = [
+        "# Agent reliability",
+        "",
+        f"{at.n} tasks, equal weight. Task bootstrap: {card.bootstrap_resamples} draws, "
+        f"seed {card.seed}.",
+        "",
+        f"| Metric | Mean | {at.ci_level:.1%} interval |",
+        "|---|---:|---|",
+        f"| pass@{card.k} (at least once) | {_number(at.value)} | {_interval(at)} |",
+        f"| pass^{card.k} (every time) | {_number(every.value)} | {_interval(every)} |",
+        "",
+        "## Largest gaps",
+        "",
+        f"| Task | Successes | Variance | pass@{card.k} | pass^{card.k} | Gap |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for t in card.tasks[:10]:
+        lines.append(
+            f"| {_text(t.id)} | {t.successes}/{t.trials} | {_number(t.variance)} | "
+            f"{_number(t.pass_at_k)} | {_number(t.pass_power_k)} | "
+            f"{_number(t.pass_at_k - t.pass_power_k)} |"
+        )
     return "\n".join(lines) + "\n"
