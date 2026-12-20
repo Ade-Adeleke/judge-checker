@@ -149,6 +149,30 @@ Zheng et al. (2023) describe. Ordinal judges report the mean score shift (padded
 original) with a seeded item bootstrap interval; pairwise judges the share of changes that
 moved toward the padded response.
 
+### Self-preference
+
+Does the judge favour answers written by its own model family? Comparing its pass rate on its
+own family's answers with its pass rate on others' cannot tell bias from quality: if that
+family really writes better answers, passing more of them is correct. So the probe anchors on
+the human labels and asks how far the judge **out-passes the humans** in each group.
+
+- Each answer needs a human label and a metadata field (`generator` by default) naming the
+  model that wrote it; other answers are left out and counted. Families are the leading letters
+  of the model name after any provider prefix, lower-cased: `openai/gpt-4o-mini` is `gpt`,
+  `claude-3-5-sonnet` is `claude`. The judge's family comes from its model or `--judge-family`.
+- For each answer `d = judge - human` (1/0 on the binary scale, the score on an ordinal one).
+  The headline `excess_pass_gap` is the mean `d` on the judge's family's answers minus the mean
+  on other families' answers. Its interval is a percentile bootstrap that resamples answers
+  within each group, so each draw keeps both group sizes.
+- Binary judges also report the false-pass rate in each group (judge pass among answers the
+  humans failed) with Wilson intervals, and the two-sided p-value of the pooled two-proportion
+  z-test of their difference.
+- The probe is skipped, with the reason, when no answer has the field or every answer comes
+  from one side. Groups of fewer than 20 answers get a warning.
+
+No judge calls are made: the probe reuses the normal run's verdicts. Pairwise self-preference
+(a generator for each response) is not covered yet.
+
 ## Reading a judge's reply
 
 `LLMJudge` turns a model's free-text reply into a label with fixed rules

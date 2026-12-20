@@ -9,6 +9,7 @@ from judge_checker.probes.base import (
 )
 from judge_checker.probes.length import LengthProbe
 from judge_checker.probes.position import PositionProbe
+from judge_checker.probes.self_preference import SelfPreferenceProbe
 
 __all__ = [
     "LengthProbe",
@@ -18,4 +19,5 @@ __all__ = [
     "ProbeExample",
     "ProbeResult",
     "ProbeSetup",
+    "SelfPreferenceProbe",
 ]
