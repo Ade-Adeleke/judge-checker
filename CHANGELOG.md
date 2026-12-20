@@ -6,12 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- `judge-checker reliability` and `check_reliability()` report pass@k and pass^k, task bootstrap intervals,
-  per-task variance and the largest gaps from repeated agent trials.
-
-## [0.2.0] - 2026-12-19
+## [0.2.0] - 2026-12-20
 
 ### Removed
 
@@ -24,6 +19,10 @@ All notable changes to this project are documented here. The format follows
 
 - Support for Python 3.14 and 3.15: tested in CI on Linux and macOS, and listed in the
   package classifiers.
+- `judge-checker reliability` and `check_reliability()` report pass@k and pass^k from repeated
+  agent trials, with task bootstrap intervals, per-task variance and the tasks where the two
+  differ most, in a versioned reliability card (`load_trials()` reads the trials). Contributed
+  by @Boulea7.
 - `LLMJudge`: a prompt template and any LiteLLM model, with strict reply parsing (the last line
   holding a verdict decides; rubric numbers and trailing explanations are ignored; both
   verdicts or a negated verdict is an error), one retry, provider seed
