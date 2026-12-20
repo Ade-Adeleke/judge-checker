@@ -45,19 +45,49 @@ class PositionProbe:
     name = "position"
 
     def check(self, setup: ProbeSetup) -> None:
-        """Refuse a judge that is not pairwise."""
+        """Refuse a judge that is not pairwise.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeSetup
+        >>> from judge_checker import InputError
+        >>> try:
+        ...     PositionProbe().check(ProbeSetup("j", "binary", [], None))
+        ... except InputError as error:
+        ...     print(error)
+        position needs a pairwise judge; this judge's kind is binary
+        """
         if setup.kind != "pairwise":
             raise InputError(f"position needs a pairwise judge; this judge's kind is {setup.kind}")
 
     def perturb(self, items: Sequence[Item], rng: np.random.Generator) -> list[Item]:
-        """Return each item with ``output`` and ``output_b`` swapped (no randomness)."""
+        """Return each item with ``output`` and ``output_b`` swapped (no randomness).
+
+        Examples
+        --------
+        >>> item = Item(id="a", output="x", output_b="y")
+        >>> PositionProbe().perturb([item], np.random.default_rng(0))[0].output_b
+        'x'
+        """
         return [
             item.model_copy(update={"output": item.output_b, "output_b": item.output})
             for item in items
         ]
 
     def measure(self, context: ProbeContext) -> ProbeResult:
-        """Count the items whose verdict did not follow the swap."""
+        """Count the items whose verdict did not follow the swap.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeContext
+        >>> item = Item(id="a", output="x", output_b="y")
+        >>> ctx = ProbeContext(kind="pairwise", ids=["a"], items=[item],
+        ...                    human=np.array([np.nan]), baseline={"a": "A"},
+        ...                    perturbed_items={}, perturbed={"a": "B"}, ci=0.95,
+        ...                    bootstrap=0, seed=0, model=None)
+        >>> PositionProbe().measure(ctx).direction
+        'no verdict changed'
+        """
         before = np.array([str(context.baseline[i]) for i in context.ids], dtype=object)
         after = np.array([str(context.perturbed[i]) for i in context.ids], dtype=object)
         mirrored = np.array([_MIRROR.get(b, b) for b in before], dtype=object)

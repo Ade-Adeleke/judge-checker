@@ -12,6 +12,7 @@ from pydantic import (
     model_serializer,
 )
 
+from judge_checker.probes.base import ProbeResult
 from judge_checker.stats.agreement import BinaryAgreement
 from judge_checker.stats.categorical import CategoricalAgreement
 from judge_checker.stats.consistency import Consistency
@@ -24,6 +25,7 @@ _OPTIONAL = (
     "label_budget",
     "consistency",
     "judge_settings",
+    "probes",
 )
 
 
@@ -61,8 +63,9 @@ class JudgeCard(BaseModel):
     ``human_agreement`` is present only when the labels file has several annotators, and is
     left out of the JSON otherwise. ``corrected_pass_rate`` and ``label_budget`` (from
     ``estimate`` with a test set), ``consistency`` (several runs) and ``judge_settings`` (the
-    model, temperature and seed of an LLM judge) are likewise left out when absent, so cards
-    without them are unchanged.
+    model, temperature and seed of an LLM judge) and ``probes`` (bias probe results from
+    :func:`~judge_checker.probe`) are likewise left out when absent, so cards without them are
+    unchanged.
 
     Examples
     --------
@@ -91,6 +94,7 @@ class JudgeCard(BaseModel):
     label_budget: LabelBudget | None = None
     consistency: Consistency | None = None
     judge_settings: dict[str, Any] | None = None
+    probes: list[ProbeResult] | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_sections(self, handler: SerializerFunctionWrapHandler) -> Any:

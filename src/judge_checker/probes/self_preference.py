@@ -146,7 +146,14 @@ class SelfPreferenceProbe:
         return family(model)
 
     def check(self, setup: ProbeSetup) -> None:
-        """Refuse kinds other than binary and ordinal, and a judge with no known family."""
+        """Refuse kinds other than binary and ordinal, and a judge with no known family.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeSetup
+        >>> SelfPreferenceProbe().check(ProbeSetup("j", "binary", [], "gpt-4o")) is None
+        True
+        """
         if setup.kind not in ("binary", "ordinal"):
             raise InputError(
                 "self-preference supports binary and ordinal judges; this judge's kind is "
@@ -155,7 +162,13 @@ class SelfPreferenceProbe:
         self._judge_family(setup.model)
 
     def perturb(self, items: Sequence[Item], rng: np.random.Generator) -> list[Item]:
-        """Self-preference makes no judge calls."""
+        """Return no items: self-preference makes no judge calls.
+
+        Examples
+        --------
+        >>> SelfPreferenceProbe().perturb([Item(id="a", output="x")], np.random.default_rng(0))
+        []
+        """
         return []
 
     def _skip(self, reason: str, kept: int, warnings: list[str]) -> ProbeResult:
@@ -170,7 +183,20 @@ class SelfPreferenceProbe:
         )
 
     def measure(self, context: ProbeContext) -> ProbeResult:
-        """Score the gap from the run-0 verdicts and the human labels."""
+        """Score the gap from the run-0 verdicts and the human labels.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeContext
+        >>> items = [Item(id="a", output="x", metadata={"generator": "gpt-4o"}),
+        ...          Item(id="b", output="y", metadata={"generator": "claude-3"})]
+        >>> ctx = ProbeContext(kind="binary", ids=["a", "b"], items=items,
+        ...                    human=np.array([0.0, 0.0]), baseline={"a": 1, "b": 0},
+        ...                    perturbed_items={}, perturbed={}, ci=0.95, bootstrap=0, seed=0,
+        ...                    model="gpt-4o-mini")
+        >>> SelfPreferenceProbe().measure(ctx).headline.value
+        1.0
+        """
         own_family = self._judge_family(context.model)
         by_id = {item.id: item for item in context.items}
         kept: list[tuple[str, bool, float, float]] = []

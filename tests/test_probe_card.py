@@ -1,0 +1,105 @@
+"""The optional bias probes section of the judge card, its Markdown and its gate."""
+
+from __future__ import annotations
+
+import json
+import math
+
+from judge_checker import validate
+from judge_checker.card import JudgeCard
+from judge_checker.models import Estimate
+from judge_checker.probes import ProbeExample, ProbeResult
+from judge_checker.probes.gates import probe_gates
+
+
+def result(name: str = "length", value: float = 0.25, metric: str = "flip_rate") -> ProbeResult:
+    return ProbeResult(
+        name=name,
+        metric=metric,
+        headline=Estimate(
+            value=value, ci_low=value - 0.1, ci_high=value + 0.1, method="wilson", n=40
+        ),
+        direction="more passes when padded (8 fail to pass, 2 pass to fail)",
+        counts={"fail_to_pass": 8, "pass_to_fail": 2},
+        examples=[ProbeExample(id="item-1", before="fail", after="pass")],
+        n_items=40,
+    )
+
+
+def skipped_result() -> ProbeResult:
+    return ProbeResult(
+        name="self-preference",
+        metric="excess_pass_gap",
+        headline=None,
+        direction="skipped",
+        n_items=0,
+        skipped="no item has a 'generator' field",
+    )
+
+
+def card() -> JudgeCard:
+    return validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+
+
+def test_card_without_probes_is_unchanged() -> None:
+    c = card()
+    assert "probes" not in json.loads(c.to_json())
+    assert "Bias probes" not in c.to_markdown()
+
+
+def test_card_with_probes_round_trips_and_renders() -> None:
+    c = card()
+    c.probes = [result(), skipped_result()]
+    data = json.loads(c.to_json())
+    assert data["probes"][0]["metric"] == "flip_rate" and data["schema_version"] == "1"
+    assert JudgeCard.model_validate_json(c.to_json()).probes == c.probes
+    md = c.to_markdown()
+    assert "## Bias probes" in md
+    assert "| length | flip_rate | 0.250 | 0.150 to 0.350 | 40 | more passes when padded" in md
+    assert (
+        "| self-preference | excess_pass_gap | - | - | - | "
+        "skipped: no item has a 'generator' field |" in md
+    )
+    assert (
+        "### length" in md
+        and "| Item | Before | After |" in md
+        and "| item-1 | fail | pass |" in md
+    )
+    assert "fail_to_pass: 8" in md
+    assert "Noise floor" not in md
+
+
+def test_noise_floor_line_with_consistency() -> None:
+    from judge_checker import check_consistency
+    from judge_checker.models import Verdict
+
+    c = card()
+    verdicts = [
+        Verdict(item_id=i, label=label, sample_index=s, judge_id="j")
+        for i, labels in {"a": [1, 1], "b": [1, 0]}.items()
+        for s, label in enumerate(labels)
+    ]
+    c.consistency = check_consistency(verdicts, bootstrap=0)
+    c.probes = [result()]
+    assert "Noise floor: the flip rate with nothing changed is 0.500" in c.to_markdown()
+
+
+def test_probe_gates() -> None:
+    gates = probe_gates(
+        [result(value=0.2), result("self-preference", -0.15, "excess_pass_gap"), skipped_result()],
+        0.1,
+    )
+    assert [g.passed for g in gates] == [False, False]
+    assert gates[0].name == "length |flip_rate| <= 0.1" and gates[1].value == -0.15
+    assert [g.passed for g in probe_gates([result(value=0.1), result(value=-0.05)], 0.1)] == [
+        True,
+        True,
+    ]
+
+
+def test_undefined_headline_fails_the_gate() -> None:
+    r = result(value=0.0)
+    assert r.headline is not None
+    r.headline = Estimate(value=math.nan, ci_low=math.nan, ci_high=math.nan, method="wilson", n=0)
+    (gate,) = probe_gates([r], 0.5)
+    assert not gate.passed

@@ -66,10 +66,24 @@ class LengthProbe:
         self.pad = float(pad)
 
     def check(self, setup: ProbeSetup) -> None:
-        """Every label kind can be probed for length."""
+        """Accept every label kind: any judge can be probed for length.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeSetup
+        >>> LengthProbe().check(ProbeSetup("j", "ordinal", [], None)) is None
+        True
+        """
 
     def perturb(self, items: Sequence[Item], rng: np.random.Generator) -> list[Item]:
-        """Return each item with its response (one of them, for pairwise) padded."""
+        """Return each item with its response (one of them, for pairwise) padded.
+
+        Examples
+        --------
+        >>> item = Item(id="a", output="x", output_b="y")
+        >>> LengthProbe().perturb([item], np.random.default_rng(0))[0].metadata["padded"]
+        'B'
+        """
         out = []
         for item in items:
             if item.output_b is None:
@@ -85,7 +99,18 @@ class LengthProbe:
         return out
 
     def measure(self, context: ProbeContext) -> ProbeResult:
-        """Count changed verdicts and summarise their direction for the label kind."""
+        """Count changed verdicts and summarise their direction for the label kind.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import ProbeContext
+        >>> ctx = ProbeContext(kind="binary", ids=["a"], items=[Item(id="a", output="x")],
+        ...                    human=np.array([np.nan]), baseline={"a": 0},
+        ...                    perturbed_items={}, perturbed={"a": 1}, ci=0.95,
+        ...                    bootstrap=0, seed=0, model=None)
+        >>> LengthProbe().measure(ctx).counts
+        {'fail_to_pass': 1, 'pass_to_fail': 0}
+        """
         ids, kind = context.ids, context.kind
         before = np.array([context.baseline[i] for i in ids], dtype=object)
         after = np.array([context.perturbed[i] for i in ids], dtype=object)

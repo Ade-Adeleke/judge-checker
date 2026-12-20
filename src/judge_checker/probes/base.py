@@ -141,15 +141,42 @@ class Probe(Protocol):
     name: str
 
     def check(self, setup: ProbeSetup) -> None:
-        """Raise :class:`~judge_checker.InputError` if the probe cannot apply."""
+        """Raise :class:`~judge_checker.InputError` if the probe cannot apply.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import PositionProbe
+        >>> PositionProbe().check(ProbeSetup("j", "pairwise", [], None)) is None
+        True
+        """
         ...
 
     def perturb(self, items: Sequence[Item], rng: np.random.Generator) -> list[Item]:
-        """Return the perturbed copies of ``items`` to run the judge on."""
+        """Return the perturbed copies of ``items`` to run the judge on.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import PositionProbe
+        >>> item = Item(id="a", output="x", output_b="y")
+        >>> PositionProbe().perturb([item], np.random.default_rng(0))[0].output
+        'y'
+        """
         ...
 
     def measure(self, context: ProbeContext) -> ProbeResult:
-        """Score the verdicts before and after."""
+        """Score the verdicts before and after.
+
+        Examples
+        --------
+        >>> from judge_checker.probes import LengthProbe
+        >>> from judge_checker.probes import ProbeContext
+        >>> ctx = ProbeContext(kind="binary", ids=["a"], items=[Item(id="a", output="x")],
+        ...                    human=np.array([1.0]), baseline={"a": 0},
+        ...                    perturbed_items={}, perturbed={"a": 1}, ci=0.95,
+        ...                    bootstrap=0, seed=0, model=None)
+        >>> LengthProbe().measure(ctx).headline.value
+        1.0
+        """
         ...
 
 
