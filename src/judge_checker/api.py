@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import os
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
-from judge_checker.errors import InputError
+from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import (
     align_verdicts,
     category_names,
@@ -26,8 +26,18 @@ from judge_checker.io import (
 from judge_checker.judges.base import Judge
 from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.llm import LLMJudge
-from judge_checker.judges.runner import _Stopped, run_judge, save_verdicts
-from judge_checker.models import LabelSet, Verdict
+from judge_checker.judges.runner import RunResult, _Stopped, plan_calls, run_judge, save_verdicts
+from judge_checker.models import Item, LabelSet, Verdict
+from judge_checker.probes import (
+    LengthProbe,
+    PositionProbe,
+    Probe,
+    ProbeContext,
+    ProbeResult,
+    ProbeSetup,
+    SelfPreferenceProbe,
+)
+from judge_checker.probes.gates import probe_gates
 from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
 from judge_checker.stats.categorical import (
     CategoricalAgreement,
@@ -40,7 +50,7 @@ from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
 
-__all__ = ["check_consistency", "correct_pass_rate", "estimate", "validate"]
+__all__ = ["check_consistency", "correct_pass_rate", "estimate", "probe", "validate"]
 
 
 def _pick_judge(
@@ -543,58 +553,17 @@ def _calls(judge: Judge, before: int | None, result_calls: int) -> int:
     return result_calls
 
 
-def estimate(
-    labels: str | os.PathLike[str],
+def _live_scale(
     judge: Judge,
-    test: str | os.PathLike[str] | None = None,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None,
     *,
-    runs: int = 1,
-    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None = None,
-    annotator: str | None = None,
-    combine: Literal["majority", "unanimous"] = "majority",
-    min_labels: int = 1,
-    ci: float = 0.95,
-    bootstrap: int | None = None,
-    seed: int = 0,
-    min_youden: float = 0.2,
-    target_half_width: float = 0.05,
-    max_calls: int | None = None,
-    cache: VerdictCache | None | Literal["default"] = "default",
-    fail_under_kappa: float | None = None,
-    fail_over_flip_rate: float | None = None,
-    out_verdicts: str | os.PathLike[str] | None = None,
-) -> JudgeCard:
-    """Run ``judge`` on the labelled items (and ``test`` items) and return one judge card.
-
-    ``scale`` defaults to the judge's ``kind``; a different ``scale`` is an error, raised before
-    any call. The judge scores every item in ``labels`` (which needs an ``output`` column)
-    ``runs`` times; run 0 is compared with the human labels exactly as :func:`validate` does.
-    With ``test`` (a file of items with ``id`` and ``output``, no labels) the judge also scores
-    those once and the card gains the corrected pass rate and the label budget for
-    ``target_half_width`` (binary labels only), computed as :func:`correct_pass_rate` does. With
-    ``runs`` of 2 or more the card gains the consistency section, and ``fail_over_flip_rate``
-    adds a gate on the flip rate.
-
-    ``max_calls`` caps the judge calls across both sets together (cached verdicts are
-    free); ``cache`` is as for :func:`~judge_checker.run_judge`. ``out_verdicts`` names a
-    folder to keep the verdicts in (``calibration_verdicts.jsonl``, ``test_verdicts.jsonl``)
-    so they can be reused with ``validate`` and ``correct_pass_rate``.
-
-    Raises
-    ------
-    InputError
-        For problems with the files or arguments.
-    JudgeError
-        If the judge fails on an item or the call cap is reached.
-
-    Examples
-    --------
-    >>> from judge_checker import CallableJudge
-    >>> judge = CallableJudge(lambda item: "pass", id="always-pass")
-    >>> card = estimate("examples/corrected_labels.jsonl", judge, cache=None)
-    >>> card.agreement.percent_agreement.value > 0.5
-    True
-    """
+    ci: float,
+    runs: int,
+    fail_over_flip_rate: float | None,
+    test: str | os.PathLike[str] | None,
+    target_half_width: float,
+) -> Literal["binary", "ordinal", "nominal", "pairwise"]:
+    """Check the arguments of a live run before any call and return the scale to use."""
     if not 0.0 < ci < 1.0:
         raise InputError(f"ci={ci!r} must be between 0 and 1, for example ci=0.95")
     judge_kind = getattr(judge, "kind", None)
@@ -627,14 +596,45 @@ def estimate(
         raise InputError(
             f"target_half_width={target_half_width!r} must be between 0 and 1, for example 0.05"
         )
+    return scale
+
+
+def _load_live_labels(
+    labels: str | os.PathLike[str], scale: Literal["binary", "ordinal", "nominal", "pairwise"]
+) -> LabelSet:
+    """Load the labels file for a live run; it must carry item text for the judge."""
     label_set = load_labels(labels, kind=scale)
     if not label_set.items:
         raise InputError(
             f"{Path(labels).name} has no item text for the judge to read; it needs an 'output' "
             "column (and usually 'input'), one row per item"
         )
-    test_items = load_items(test) if test is not None else None
+    return label_set
 
+
+def _live_run(
+    labels: str | os.PathLike[str],
+    label_set: LabelSet,
+    judge: Judge,
+    test_items: list[Item] | None,
+    *,
+    runs: int,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"],
+    annotator: str | None,
+    combine: Literal["majority", "unanimous"],
+    min_labels: int,
+    ci: float,
+    bootstrap: int | None,
+    seed: int,
+    min_youden: float,
+    target_half_width: float,
+    max_calls: int | None,
+    cache: VerdictCache | None | Literal["default"],
+    fail_under_kappa: float | None,
+    fail_over_flip_rate: float | None,
+    out_verdicts: str | os.PathLike[str] | None,
+) -> tuple[JudgeCard, RunResult, int]:
+    """Run the judge on the labelled (and test) items; return the card, that run, its calls."""
     before = getattr(judge, "calls_made", None)
     calibration = run_judge(
         judge, label_set.items, runs=runs, kind=scale, cache=cache, max_calls=max_calls
@@ -711,4 +711,309 @@ def estimate(
         }
         card.judge_settings = settings
     card.verdicts_file = f"live run of {judge.id}"
+    return card, calibration, spent
+
+
+def estimate(
+    labels: str | os.PathLike[str],
+    judge: Judge,
+    test: str | os.PathLike[str] | None = None,
+    *,
+    runs: int = 1,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None = None,
+    annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    ci: float = 0.95,
+    bootstrap: int | None = None,
+    seed: int = 0,
+    min_youden: float = 0.2,
+    target_half_width: float = 0.05,
+    max_calls: int | None = None,
+    cache: VerdictCache | None | Literal["default"] = "default",
+    fail_under_kappa: float | None = None,
+    fail_over_flip_rate: float | None = None,
+    out_verdicts: str | os.PathLike[str] | None = None,
+) -> JudgeCard:
+    """Run ``judge`` on the labelled items (and ``test`` items) and return one judge card.
+
+    ``scale`` defaults to the judge's ``kind``; a different ``scale`` is an error, raised before
+    any call. The judge scores every item in ``labels`` (which needs an ``output`` column)
+    ``runs`` times; run 0 is compared with the human labels exactly as :func:`validate` does.
+    With ``test`` (a file of items with ``id`` and ``output``, no labels) the judge also scores
+    those once and the card gains the corrected pass rate and the label budget for
+    ``target_half_width`` (binary labels only), computed as :func:`correct_pass_rate` does. With
+    ``runs`` of 2 or more the card gains the consistency section, and ``fail_over_flip_rate``
+    adds a gate on the flip rate.
+
+    ``max_calls`` caps the judge calls across both sets together (cached verdicts are
+    free); ``cache`` is as for :func:`~judge_checker.run_judge`. ``out_verdicts`` names a
+    folder to keep the verdicts in (``calibration_verdicts.jsonl``, ``test_verdicts.jsonl``)
+    so they can be reused with ``validate`` and ``correct_pass_rate``.
+
+    Raises
+    ------
+    InputError
+        For problems with the files or arguments.
+    JudgeError
+        If the judge fails on an item or the call cap is reached.
+
+    Examples
+    --------
+    >>> from judge_checker import CallableJudge
+    >>> judge = CallableJudge(lambda item: "pass", id="always-pass")
+    >>> card = estimate("examples/corrected_labels.jsonl", judge, cache=None)
+    >>> card.agreement.percent_agreement.value > 0.5
+    True
+    """
+    scale = _live_scale(
+        judge,
+        scale,
+        ci=ci,
+        runs=runs,
+        fail_over_flip_rate=fail_over_flip_rate,
+        test=test,
+        target_half_width=target_half_width,
+    )
+    label_set = _load_live_labels(labels, scale)
+    test_items = load_items(test) if test is not None else None
+    card, _, _ = _live_run(
+        labels,
+        label_set,
+        judge,
+        test_items,
+        runs=runs,
+        scale=scale,
+        annotator=annotator,
+        combine=combine,
+        min_labels=min_labels,
+        ci=ci,
+        bootstrap=bootstrap,
+        seed=seed,
+        min_youden=min_youden,
+        target_half_width=target_half_width,
+        max_calls=max_calls,
+        cache=cache,
+        fail_under_kappa=fail_under_kappa,
+        fail_over_flip_rate=fail_over_flip_rate,
+        out_verdicts=out_verdicts,
+    )
+    return card
+
+
+_BUILT_IN_PROBES = ("position", "length", "self-preference")
+
+
+def _resolve_probes(
+    probes: Sequence[str | Probe] | None,
+    *,
+    scale: str,
+    items: list[Item],
+    pad: float,
+    generator_field: str,
+    judge_family: str | None,
+) -> list[Probe]:
+    """Turn names into built-in probes (with the options), and check the list."""
+    if probes is None:
+        names: list[str | Probe] = ["position"] if scale == "pairwise" else []
+        names.append("length")
+        if scale in ("binary", "ordinal") and any(
+            item.metadata.get(generator_field) is not None for item in items
+        ):
+            names.append("self-preference")
+    else:
+        names = list(probes)
+        if not names:
+            raise InputError(
+                "give at least one probe: position, length or self-preference (or leave "
+                "probes out to run every probe that applies)"
+            )
+    resolved: list[Probe] = []
+    for entry in names:
+        if isinstance(entry, str):
+            if entry == "position":
+                resolved.append(PositionProbe())
+            elif entry == "length":
+                resolved.append(LengthProbe(pad=pad))
+            elif entry == "self-preference":
+                resolved.append(
+                    SelfPreferenceProbe(field=generator_field, judge_family=judge_family)
+                )
+            else:
+                raise InputError(
+                    f"unknown probe {entry!r}; use {', '.join(_BUILT_IN_PROBES)} or a Probe object"
+                )
+        elif isinstance(entry, Probe) and isinstance(getattr(entry, "name", None), str):
+            resolved.append(entry)
+        else:
+            raise InputError(
+                f"{entry!r} is not a probe: give a name ({', '.join(_BUILT_IN_PROBES)}) or an "
+                "object with name, check, perturb and measure (the Probe protocol)"
+            )
+    seen: set[str] = set()
+    for p in resolved:
+        if p.name in seen:
+            raise InputError(f"the probe {p.name!r} is listed twice; give each probe once")
+        seen.add(p.name)
+    return resolved
+
+
+def probe(
+    labels: str | os.PathLike[str],
+    judge: Judge,
+    *,
+    probes: Sequence[str | Probe] | None = None,
+    pad: float = 0.25,
+    generator_field: str = "generator",
+    judge_family: str | None = None,
+    runs: int = 1,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] | None = None,
+    annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    ci: float = 0.95,
+    bootstrap: int | None = None,
+    seed: int = 0,
+    max_calls: int | None = None,
+    cache: VerdictCache | None | Literal["default"] = "default",
+    fail_under_kappa: float | None = None,
+    fail_over_bias: float | None = None,
+    on_plan: Callable[[str, int, int], None] | None = None,
+) -> JudgeCard:
+    """Run bias probes on a judge and return the judge card with a ``probes`` section.
+
+    The judge first scores every item in ``labels`` (``runs`` times), giving the card exactly
+    as :func:`estimate` does without a test set. Each probe then perturbs the items (seeded),
+    the judge scores the perturbed copies through the same cache and call cap, and the probe
+    compares the verdicts. ``probes`` takes names (``position``, ``length``,
+    ``self-preference``, built with ``pad``, ``generator_field`` and ``judge_family``) or
+    :class:`~judge_checker.probes.Probe` objects. Left out, it runs position (pairwise judges),
+    length, and self-preference when an item has the ``generator_field``. With ``runs`` of 2
+    or more the card's consistency section gives the noise floor. ``fail_over_bias`` adds a
+    gate per probe on the absolute headline. ``on_plan(what, total, cached)`` is called for the
+    labelled items and each probe that calls the judge, before the first call. Bootstrap-based
+    probe intervals use ``bootstrap`` resamples (1000 when ``None``; 0 for none).
+
+    Raises
+    ------
+    InputError
+        For problems with the files, the arguments or the probes, before any judge call.
+    JudgeError
+        If the judge fails on an item or the call cap is reached (the message names the cap).
+
+    Examples
+    --------
+    >>> from judge_checker import CallableJudge
+    >>> judge = CallableJudge(lambda item: "pass" if len(item.output) > 30 else "fail", id="len")
+    >>> card = probe("examples/corrected_labels.jsonl", judge, probes=["length"], cache=None)
+    >>> card.probes[0].direction.startswith("more passes when padded")
+    True
+    """
+    scale = _live_scale(
+        judge,
+        scale,
+        ci=ci,
+        runs=runs,
+        fail_over_flip_rate=None,
+        test=None,
+        target_half_width=0.05,
+    )
+    if fail_over_bias is not None and (
+        isinstance(fail_over_bias, bool)
+        or not isinstance(fail_over_bias, int | float)
+        or fail_over_bias < 0
+    ):
+        raise InputError(f"fail_over_bias={fail_over_bias!r} must be a number of 0 or more")
+    label_set = _load_live_labels(labels, scale)
+    items = list(label_set.items)
+    resolved = _resolve_probes(
+        probes,
+        scale=scale,
+        items=items,
+        pad=pad,
+        generator_field=generator_field,
+        judge_family=judge_family,
+    )
+    model = getattr(judge, "model", None)
+    model = model if isinstance(model, str) else None
+    setup = ProbeSetup(judge_id=judge.id, kind=scale, items=items, model=model)
+    for p in resolved:
+        p.check(setup)
+    perturbed = [
+        list(p.perturb(items, np.random.default_rng([seed, index])))
+        for index, p in enumerate(resolved)
+    ]
+    if on_plan is not None:
+        on_plan("labelled items", *plan_calls(judge, items, runs=runs, cache=cache))
+        for p, changed in zip(resolved, perturbed, strict=True):
+            if changed:
+                on_plan(f"{p.name} probe", *plan_calls(judge, changed, runs=1, cache=cache))
+
+    card, calibration, spent = _live_run(
+        labels,
+        label_set,
+        judge,
+        None,
+        runs=runs,
+        scale=scale,
+        annotator=annotator,
+        combine=combine,
+        min_labels=min_labels,
+        ci=ci,
+        bootstrap=bootstrap,
+        seed=seed,
+        min_youden=0.2,
+        target_half_width=0.05,
+        max_calls=max_calls,
+        cache=cache,
+        fail_under_kappa=fail_under_kappa,
+        fail_over_flip_rate=None,
+        out_verdicts=None,
+    )
+    saved = len(calibration.verdicts)
+    baseline: dict[str, int | str] = {
+        v.item_id: v.label  # type: ignore[misc]
+        for v in calibration.verdicts
+        if v.sample_index == 0
+    }
+    human_by_label_id, _ = _human_labels(
+        label_set, Path(labels).name, annotator, combine, min_labels
+    )
+    row = {item_id: n for n, item_id in enumerate(label_set.ids)}
+    ids = [item.id for item in items]
+    human = np.array([human_by_label_id[row[i]] for i in ids], dtype=np.float64)
+    results: list[ProbeResult] = []
+    for p, changed in zip(resolved, perturbed, strict=True):
+        labels_after: dict[str, int | str] = {}
+        if changed:
+            remaining = None if max_calls is None else max(max_calls - spent, 0)
+            before = getattr(judge, "calls_made", None)
+            try:
+                run = run_judge(
+                    judge, changed, runs=1, kind=scale, cache=cache, max_calls=remaining
+                )
+            except _Stopped as stop:  # name the cap the caller set, and count every run
+                raise stop.after(spent, saved, max_calls) from None
+            except JudgeError as error:  # say which probe's changed copy it was
+                raise JudgeError(f"{p.name} probe (on a perturbed copy): {error}") from error
+            spent += _calls(judge, before if isinstance(before, int) else None, run.n_calls)
+            saved += len(run.verdicts)
+            labels_after = {v.item_id: v.label for v in run.verdicts}  # type: ignore[misc]
+        context = ProbeContext(
+            kind=scale,
+            ids=ids,
+            items=items,
+            human=human,
+            baseline=baseline,
+            perturbed_items={item.id: item for item in changed},
+            perturbed=labels_after,
+            ci=ci,
+            bootstrap=1000 if bootstrap is None else bootstrap,
+            seed=seed,
+            model=model,
+        )
+        results.append(p.measure(context))
+    card.probes = results
+    if fail_over_bias is not None:
+        card.gates.extend(probe_gates(results, float(fail_over_bias)))
     return card

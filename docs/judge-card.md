@@ -33,6 +33,7 @@ added without a version change and are left out of the JSON when absent.
 | `label_budget` | With `corrected_pass_rate`: `extra_pass`, `extra_fail` and `extra_total` labels to reach `target_half_width` (`--target-half-width`, default 0.05), `attainable` and a `note`. |
 | `consistency` | Present only with `--runs` of 2 or more: `flip_rate` and `fleiss_kappa` across runs, `runs`, `n_items`, `n_incomplete`, `flipped_ids` (first 10) and warnings. |
 | `judge_settings` | Present only for an LLM judge: `model`, `temperature`, `seed`. |
+| `probes` | Present only from `probe` (`judge-checker probe`): one entry per bias probe; see below. `--fail-over-bias X` adds a gate `<probe> \|<metric>\| <= X` for each probe that ran. |
 
 ## Undefined values
 
@@ -101,6 +102,24 @@ For `label_kind` of `pairwise` the card is a nominal card (see above) whose `lev
 judge) even when a category never occurs. `weighted_kappa` is `null`, `alpha_level` is
 `nominal`, and the `--fail-under-kappa` gate uses `cohen_kappa`. Several annotators add
 `human_agreement` exactly as for nominal scales.
+
+## Bias probes
+
+Each entry of `probes` describes one probe (see `docs/methods.md` for the methods):
+
+| Field | Meaning |
+| --- | --- |
+| `name` | `position`, `length`, `self-preference`, or a custom probe's name. |
+| `metric` | What `headline` measures: `flip_rate` (position, length) or `excess_pass_gap` (self-preference). |
+| `headline` | An estimate (`value`, `ci_low`, `ci_high`, `method`, `n`, `ci_level`), or `null` when the probe was skipped. |
+| `direction` | One sentence in words, such as `more passes when padded (8 fail to pass, 2 pass to fail)`. |
+| `estimates` | Named estimates: `mean_shift` (length, ordinal), `toward_padded` (length, pairwise), `excess_own`, `excess_other`, `false_pass_own`, `false_pass_other` (self-preference). |
+| `counts` | Named counts: `kept_a`, `kept_b`, `tie_changed` (position), `fail_to_pass`, `pass_to_fail` (length, binary), `own`, `other`, `left_out` (self-preference). |
+| `p_value` | Self-preference on a binary scale: the two-proportion z-test of the false-pass rates; otherwise `null`. |
+| `examples` | Up to 5 items that changed, in id order: `id`, `before`, `after` (for self-preference, the human label and the judge's). |
+| `n_items` | Items the probe scored. |
+| `skipped` | Why the probe did not run, or `null`. |
+| `warnings` | Notes such as items left out or small groups. |
 
 ## Agent reliability cards
 

@@ -163,6 +163,58 @@ def _consistency_lines(card: JudgeCard, level: str) -> list[str]:
     return lines
 
 
+def _probe_lines(card: JudgeCard, level: str) -> list[str]:
+    if not card.probes:
+        return []
+    lines = [
+        "",
+        "## Bias probes",
+        "",
+        f"| Probe | Metric | Value | {level} interval | n | Direction |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in card.probes:
+        if r.headline is None:
+            lines.append(
+                f"| {_text(r.name)} | {_text(r.metric)} | - | - | - | "
+                f"skipped: {_text(r.skipped or 'no result')} |"
+            )
+        else:
+            h = r.headline
+            lines.append(
+                f"| {_text(r.name)} | {_text(r.metric)} | {_number(h.value)} | {_interval(h)} "
+                f"| {h.n} | {_text(r.direction)} |"
+            )
+    k = card.consistency
+    if k is not None:
+        lines += [
+            "",
+            f"Noise floor: the flip rate with nothing changed is {_number(k.flip_rate.value)} "
+            f"({_interval(k.flip_rate)}). Probe flip rates near it may be noise, not bias.",
+        ]
+    for r in card.probes:
+        if r.headline is None:
+            continue
+        lines += ["", f"### {_text(r.name)}", ""]
+        details = [f"{name}: {count}" for name, count in r.counts.items()]
+        details += [
+            f"{name}: undefined (n {e.n})"
+            if math.isnan(e.value)
+            else f"{name}: {_number(e.value)} ({_interval(e)}, n {e.n})"
+            for name, e in r.estimates.items()
+        ]
+        if r.p_value is not None:
+            details.append(f"p-value: {r.p_value:.3g}")
+        lines += [f"- {_text(d)}" for d in details]
+        lines += [f"- {_text(w)}" for w in r.warnings]
+        if r.examples:
+            lines += ["", "| Item | Before | After |", "|---|---|---|"]
+            lines += [
+                f"| {_text(e.id)} | {_text(e.before)} | {_text(e.after)} |" for e in r.examples
+            ]
+    return lines
+
+
 def render_markdown(card: JudgeCard) -> str:
     """Render a judge card as a Markdown report (deterministic, ends with one newline).
 
@@ -283,6 +335,7 @@ def render_markdown(card: JudgeCard) -> str:
             lines += [""] + [f"- {_text(w)}" for w in h.warnings]
     lines += _corrected_lines(card, level)
     lines += _consistency_lines(card, level)
+    lines += _probe_lines(card, level)
     if a.warnings:
         lines += ["", "## Warnings", ""] + [f"- {_text(w)}" for w in a.warnings]
     if card.gates:

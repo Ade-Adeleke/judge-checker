@@ -118,6 +118,61 @@ whole tasks with replacement and recompute both means on the same draws. This as
 independent tasks. The intervals describe variation across tasks and exclude uncertainty
 in each task's own score. With a single task, both bounds equal its score.
 
+## Bias probes
+
+A probe changes something that should not matter, runs the judge again on the changed items
+(through the verdict cache and the call cap), and reports how far the verdicts moved. Each
+headline comes with an interval. Run `--runs 2` as well to see the judge's flip rate with
+nothing changed: flips at that rate are noise, not bias.
+
+### Position bias
+
+For pairwise judges only. Responses A and B are swapped on every item. A consistent judge's
+verdict swaps too: A becomes B, B becomes A, and a tie stays a tie. The headline is the share
+of items that are not consistent, with a Wilson interval. `kept_a` counts items where the
+judge picked the first slot both times (it favours position, not content), `kept_b` the second
+slot, and `tie_changed` items with a tie on one side only. Zheng et al. (2023) describe
+position bias in LLM judges.
+
+### Length bias
+
+Each response is padded with neutral filler and the judge runs again. Sentences come from a
+fixed list written for this project (`judge_checker.probes.filler.FILLER`) that only continue
+the text: no claim about correctness, quality or any topic, no comment on the padding and
+nothing addressed to a reader or judge. They are drawn with the seed and appended until they
+add `pad` times the response's word count (`--pad 0.25` by default), at least one sentence. On
+pairwise items one response, A or B at random, is padded, so length and position do not mix.
+
+The headline is the share of changed verdicts (Wilson interval). Binary judges also report
+`fail_to_pass` and `pass_to_fail`: many more fail-to-pass changes is the verbosity bias
+Zheng et al. (2023) describe. Ordinal judges report the mean score shift (padded minus
+original) with a seeded item bootstrap interval; pairwise judges the share of changes that
+moved toward the padded response.
+
+### Self-preference
+
+Does the judge favour answers written by its own model family? Comparing its pass rate on its
+own family's answers with its pass rate on others' cannot tell bias from quality: if that
+family really writes better answers, passing more of them is correct. So the probe anchors on
+the human labels and asks how far the judge **out-passes the humans** in each group.
+
+- Each answer needs a human label and a metadata field (`generator` by default) naming the
+  model that wrote it; other answers are left out and counted. Families are the leading letters
+  of the model name after any provider prefix, lower-cased: `openai/gpt-4o-mini` is `gpt`,
+  `claude-3-5-sonnet` is `claude`. The judge's family comes from its model or `--judge-family`.
+- For each answer `d = judge - human` (1/0 on the binary scale, the score on an ordinal one).
+  The headline `excess_pass_gap` is the mean `d` on the judge's family's answers minus the mean
+  on other families' answers. Its interval is a percentile bootstrap that resamples answers
+  within each group, so each draw keeps both group sizes.
+- Binary judges also report the false-pass rate in each group (judge pass among answers the
+  humans failed) with Wilson intervals, and the two-sided p-value of the pooled two-proportion
+  z-test of their difference.
+- The probe is skipped, with the reason, when no answer has the field or every answer comes
+  from one side. Groups of fewer than 20 answers get a warning.
+
+No judge calls are made: the probe reuses the normal run's verdicts. Pairwise self-preference
+(a generator for each response) is not covered yet.
+
 ## Reading a judge's reply
 
 `LLMJudge` turns a model's free-text reply into a label with fixed rules
@@ -176,6 +231,8 @@ error, never a guess.
 
 - Chen et al. (2021), "Evaluating Large Language Models Trained on Code", arXiv 2107.03374.
 - Lee et al., "How to Correctly Report LLM-as-a-Judge Evaluations", arXiv 2511.21140.
+- Zheng et al. (2023), "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+  arXiv 2306.05685.
 - Rogan, W. J. and Gladen, B. (1978), "Estimating prevalence from the results of a screening
   test", American Journal of Epidemiology 107.
 - Agresti, A. and Caffo, B. (2000), "Simple and effective confidence intervals for proportions

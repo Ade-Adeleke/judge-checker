@@ -11,13 +11,13 @@ import typer
 
 from judge_checker._example_data import EXAMPLE_FILES, example_source
 from judge_checker._version import __version__
-from judge_checker.api import estimate, validate
+from judge_checker.api import estimate, probe, validate
 from judge_checker.card import JudgeCard
 from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import load_items, load_labels, load_trials
 from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
-from judge_checker.judges.llm import _ATTEMPTS
+from judge_checker.judges.llm import _ATTEMPTS, LLMJudge
 from judge_checker.judges.runner import plan_calls
 from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
@@ -271,6 +271,16 @@ def _check_gates(card: JudgeCard) -> None:
         raise typer.Exit(1)
 
 
+def _plan_line(judge: LLMJudge, what: str, total: int, cached: int) -> str:
+    """Describe the calls a run needs before it starts."""
+    to_fetch = total - cached
+    return (
+        f"judge {judge.id} ({judge.model}), {what}: {total} verdicts needed, {cached} cached, "
+        f"{to_fetch} to fetch (at most {to_fetch * _ATTEMPTS} calls, as an unreadable reply is "
+        "asked again once)"
+    )
+
+
 def _live(
     *,
     labels: Path,
@@ -324,13 +334,7 @@ def _live(
         for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
             if these:
                 total, cached = plan_calls(judge, these, runs=n_runs, cache=cache)  # type: ignore[arg-type]
-                to_fetch = total - cached
-                typer.echo(
-                    f"judge {judge.id} ({judge.model}), {what} items: {total} verdicts needed, "
-                    f"{cached} cached, {to_fetch} to fetch (at most {to_fetch * _ATTEMPTS} "
-                    "calls, as an unreadable reply is asked again once)",
-                    err=True,
-                )
+                typer.echo(_plan_line(judge, f"{what} items", total, cached), err=True)
         try:
             card = estimate(
                 labels,
@@ -437,6 +441,139 @@ def estimate_command(
         min_youden=min_youden, target_half_width=target_half_width,
         fail_under_kappa=fail_under_kappa, fail_over_flip_rate=fail_over_flip_rate,
     )  # fmt: skip
+
+
+@app.command("probe")
+def probe_command(
+    labels: Annotated[
+        Path, typer.Option("--labels", help="Human labels with item text (.jsonl or .csv).")
+    ],
+    judge: Annotated[Path, typer.Option("--judge", help="The judge.yaml to run.")],
+    probes: Annotated[
+        str | None,
+        typer.Option(
+            "--probes",
+            help="Comma list of position, length, self-preference (default: every probe that "
+            "applies).",
+        ),
+    ] = None,
+    pad: Annotated[
+        float, typer.Option("--pad", help="Length probe: filler to add, as a share of words.")
+    ] = 0.25,
+    generator_field: Annotated[
+        str,
+        typer.Option("--generator-field", help="Self-preference: the column naming each model."),
+    ] = "generator",
+    judge_family: Annotated[
+        str | None,
+        typer.Option("--judge-family", help="Self-preference: the judge's model family."),
+    ] = None,
+    runs: Annotated[
+        int, typer.Option("--runs", help="Runs per labelled item (2 or more: noise floor).")
+    ] = 1,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+    ] = None,
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    seed: Annotated[int, typer.Option("--seed", help="Seed for padding and bootstraps.")] = 0,
+    ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
+    bootstrap: Annotated[
+        int | None, typer.Option("--bootstrap", help="Bootstrap resamples.")
+    ] = None,
+    scale: Annotated[
+        str | None, typer.Option("--scale", help="Label scale (default: the judge's kind).")
+    ] = None,
+    annotator: Annotated[
+        str | None,
+        typer.Option("--annotator", help="Compare with one annotator (default: the consensus)."),
+    ] = None,
+    combine: Annotated[
+        str, typer.Option("--combine", help="majority or unanimous, for several annotators.")
+    ] = "majority",
+    min_labels: Annotated[
+        int, typer.Option("--min-labels", help="Exclude items with fewer labels than this.")
+    ] = 1,
+    max_calls: Annotated[
+        int | None, typer.Option("--max-calls", help="Stop before making more model calls.")
+    ] = None,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Do not read or write the verdict cache.")
+    ] = False,
+    cache_dir: Annotated[
+        Path | None, typer.Option("--cache-dir", help="Folder for the verdict cache.")
+    ] = None,
+    fail_under_kappa: Annotated[
+        float | None, typer.Option("--fail-under-kappa", help="Exit 1 if kappa is below this.")
+    ] = None,
+    fail_over_bias: Annotated[
+        float | None,
+        typer.Option("--fail-over-bias", help="Exit 1 if any probe's headline is above this."),
+    ] = None,
+) -> None:
+    """Run bias probes (position, length, self-preference) on an LLM judge.
+
+    Exit codes: 0 ok, 1 a gate failed, 2 usage, input or judge error (including --max-calls).
+    """
+    formats = _parse_formats(fmt)
+    if out is None and len(formats) > 1:
+        _fail("several formats need --out DIR; or choose one with --format json|md")
+    if scale is not None and scale not in _SCALES:
+        _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
+    if no_cache and cache_dir is not None:
+        _fail("give --no-cache or --cache-dir, not both")
+    names = None
+    if probes is not None:
+        names = [name.strip() for name in probes.split(",") if name.strip()]
+    cache: VerdictCache | None | str = "default"
+    try:
+        loaded = load_judge(judge)
+        if scale is not None and scale != loaded.kind:
+            raise InputError(
+                f"the judge {loaded.id!r} gives {loaded.kind} labels but --scale is {scale}; "
+                f"use --scale {loaded.kind} or change kind in {judge.name}"
+            )
+        if no_cache:
+            cache = None
+        elif cache_dir is not None:
+            cache = VerdictCache(cache_dir / "verdicts.sqlite")
+        before = loaded.calls_made
+        try:
+            card = probe(
+                labels,
+                loaded,
+                probes=names,
+                pad=pad,
+                generator_field=generator_field,
+                judge_family=judge_family,
+                runs=runs,
+                scale=scale,  # type: ignore[arg-type]
+                annotator=annotator,
+                combine=combine,  # type: ignore[arg-type]
+                min_labels=min_labels,
+                ci=ci,
+                bootstrap=bootstrap,
+                seed=seed,
+                max_calls=max_calls,
+                cache=cache,  # type: ignore[arg-type]
+                fail_under_kappa=fail_under_kappa,
+                fail_over_bias=fail_over_bias,
+                on_plan=lambda what, total, cached: typer.echo(
+                    _plan_line(loaded, what, total, cached), err=True
+                ),
+            )
+        finally:
+            if loaded.calls_made != before:
+                typer.echo(f"made {loaded.calls_made - before} model calls", err=True)
+            if isinstance(cache, VerdictCache):
+                cache.close()
+        _write(card, out, formats)
+    except (InputError, JudgeError) as exc:
+        _fail(str(exc))
+    except typer.Exit:
+        raise
+    except Exception as exc:  # exit code 1 is reserved for failed gates
+        _fail(f"unexpected {type(exc).__name__}: {exc}")
+    _check_gates(card)
 
 
 @app.command("reliability")

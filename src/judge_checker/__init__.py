@@ -4,7 +4,7 @@ Validate an LLM judge's existing verdicts against human labels and get a judge c
 """
 
 from judge_checker._version import __version__
-from judge_checker.api import check_consistency, correct_pass_rate, estimate, validate
+from judge_checker.api import check_consistency, correct_pass_rate, estimate, probe, validate
 from judge_checker.card import GateResult, JudgeCard
 from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import align_verdicts, load_labels, load_trials, load_verdicts
@@ -19,6 +19,13 @@ from judge_checker.judges import (
     save_verdicts,
 )
 from judge_checker.models import Estimate, Item, LabelSet, Verdict
+from judge_checker.probes import (
+    LengthProbe,
+    PositionProbe,
+    Probe,
+    ProbeResult,
+    SelfPreferenceProbe,
+)
 from judge_checker.stats.agreement import (
     BinaryAgreement,
     ConfusionMatrix,
@@ -42,6 +49,12 @@ __all__ = [
     "VerdictCache",
     "check_consistency",
     "check_reliability",
+    "LengthProbe",
+    "PositionProbe",
+    "Probe",
+    "ProbeResult",
+    "SelfPreferenceProbe",
+    "probe",
     "estimate",
     "run_judge",
     "save_verdicts",

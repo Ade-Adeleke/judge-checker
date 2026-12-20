@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Bias probes: `judge-checker probe` and `probe()` run position (pairwise: swap A and B),
+  length (pad responses with neutral filler) and self-preference (does the judge out-pass the
+  humans more on its own model family's answers?) probes, each with a headline estimate and
+  interval, a direction in words, details and example items, in a new optional `probes`
+  section of the judge card. Probe calls share the verdict cache, `--max-calls` and the
+  planned-calls line; `--runs 2` adds the noise floor and `--fail-over-bias` a CI gate.
+- The `Probe` protocol (`check`, `perturb`, `measure`) for custom probes, with
+  `PositionProbe`, `LengthProbe` and `SelfPreferenceProbe` exported.
+
 ## [0.2.0] - 2026-12-20
 
 ### Removed

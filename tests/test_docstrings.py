@@ -19,6 +19,10 @@ EXEMPT: dict[str, str] = {
         "a typer command: its help text is its docstring; behaviour is covered with CliRunner "
         "in tests/test_cli_estimate.py and shown in the README"
     ),
+    "judge_checker.cli.probe_command": (
+        "a typer command: its help text is its docstring; behaviour is covered with CliRunner "
+        "in tests/test_cli_probe.py and shown in the README"
+    ),
     "judge_checker.cli.example_command": (
         "a typer command: its help text is its docstring; behaviour is covered with CliRunner "
         "in tests/test_cli_example.py and shown in the README"
