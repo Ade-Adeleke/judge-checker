@@ -134,6 +134,21 @@ judge picked the first slot both times (it favours position, not content), `kept
 slot, and `tie_changed` items with a tie on one side only. Zheng et al. (2023) describe
 position bias in LLM judges.
 
+### Length bias
+
+Each response is padded with neutral filler and the judge runs again. Sentences come from a
+fixed list written for this project (`judge_checker.probes.filler.FILLER`) that only continue
+the text: no claim about correctness, quality or any topic, no comment on the padding and
+nothing addressed to a reader or judge. They are drawn with the seed and appended until they
+add `pad` times the response's word count (`--pad 0.25` by default), at least one sentence. On
+pairwise items one response, A or B at random, is padded, so length and position do not mix.
+
+The headline is the share of changed verdicts (Wilson interval). Binary judges also report
+`fail_to_pass` and `pass_to_fail`: many more fail-to-pass changes is the verbosity bias
+Zheng et al. (2023) describe. Ordinal judges report the mean score shift (padded minus
+original) with a seeded item bootstrap interval; pairwise judges the share of changes that
+moved toward the padded response.
+
 ## Reading a judge's reply
 
 `LLMJudge` turns a model's free-text reply into a label with fixed rules
