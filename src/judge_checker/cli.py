@@ -1,13 +1,15 @@
-"""Commands: ``judge-checker validate``, ``estimate``, ``reliability``, ``example``."""
+"""Commands: ``judge-checker validate``, ``estimate``, ``reliability``, ``example``, ``report``."""
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
+from pydantic import ValidationError
 
 from judge_checker._example_data import EXAMPLE_FILES, example_source
 from judge_checker._version import __version__
@@ -19,6 +21,7 @@ from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
 from judge_checker.judges.llm import _ATTEMPTS, LLMJudge
 from judge_checker.judges.runner import plan_calls
+from judge_checker.stats.categorical import CategoricalAgreement
 from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 app = typer.Typer(
@@ -602,5 +605,64 @@ def reliability_command(
     try:
         card = check_reliability(load_trials(trials), k=k, bootstrap=bootstrap, seed=seed, ci=ci)
         _write(card, out, formats)
+    except InputError as exc:
+        _fail(str(exc))
+
+
+def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise InputError(f"cannot read {path}: {exc.strerror or exc}") from exc
+    except ValueError as exc:
+        raise InputError(f"{path}: invalid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise InputError(f"{path}: expected a JSON object")
+    if data.get("schema_version") != "1":
+        raise InputError(f'{path}: expected schema_version "1", got {data.get("schema_version")!r}')
+
+    try:
+        if "card_type" not in data:
+            card = JudgeCard.model_validate(data)
+            agreement = card.agreement
+            if isinstance(agreement, CategoricalAgreement):
+                n = len(agreement.levels)
+                matrix = agreement.confusion
+                if len(matrix) != n or any(len(row) != n for row in matrix):
+                    raise InputError(f"{path}: expected a {n} by {n} confusion matrix")
+            return card
+        if data["card_type"] == "reliability":
+            return ReliabilityCard.model_validate(data)
+        raise InputError(f"{path}: unknown card_type {data['card_type']!r}")
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        field = ".".join(map(str, error["loc"]))
+        raise InputError(f"{path}: invalid card at {field}: {error['msg']}") from exc
+
+
+@app.command("report")
+def report_command(
+    card: Annotated[Path, typer.Argument(help="Saved judge or reliability card JSON.")],
+    fmt: Annotated[str, typer.Option("--format", help="md or html.")] = "md",
+) -> None:
+    """Print a saved card without rerunning the evaluation.
+
+    Examples
+    --------
+    >>> from typer.testing import CliRunner
+    >>> CliRunner().invoke(app, ["report", "--help"]).exit_code
+    0
+    """
+    if fmt not in ("md", "html"):
+        _fail("choose --format md or --format html")
+    try:
+        saved = _read_card(card)
+        if fmt == "html":
+            from judge_checker.report.html import _render_html
+
+            typer.echo(_render_html(saved), nl=False)
+        else:
+            typer.echo(saved.to_markdown(), nl=False)
     except InputError as exc:
         _fail(str(exc))

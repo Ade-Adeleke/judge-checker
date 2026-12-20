@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `judge-checker report` renders saved judge and reliability cards as Markdown or
+  standalone, printable HTML (with the `html` extra), without rerunning an evaluation.
 - Bias probes: `judge-checker probe` and `probe()` run position (pairwise: swap A and B),
   length (pad responses with neutral filler) and self-preference (does the judge out-pass the
   humans more on its own model family's answers?) probes, each with a headline estimate and

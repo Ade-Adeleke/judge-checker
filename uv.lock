@@ -1260,6 +1260,7 @@ dev = [
 ]
 html = [
     { name = "jinja2" },
+    { name = "markdown-it-py" },
 ]
 llm = [
     { name = "litellm" },
@@ -1271,6 +1272,7 @@ requires-dist = [
     { name = "jinja2", marker = "extra == 'html'" },
     { name = "krippendorff", marker = "extra == 'dev'" },
     { name = "litellm", marker = "extra == 'llm'" },
+    { name = "markdown-it-py", marker = "extra == 'html'" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy", specifier = ">=1.23" },
     { name = "pre-commit", marker = "extra == 'dev'" },

@@ -33,7 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 llm = ["litellm", "pyyaml"]
-html = ["jinja2"]
+html = ["jinja2", "markdown-it-py"]
 inspect = []
 deepeval = []
 promptfoo = []

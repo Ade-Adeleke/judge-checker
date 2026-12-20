@@ -7,8 +7,14 @@ absolute paths, so the same inputs, flags and seed always give the same bytes.
 ## Schema version
 
 `schema_version` is a string, currently `"1"`. It changes whenever a field is removed or its
-meaning changes. Adding a field does not change it: the four optional sections below were
+meaning changes. Adding a field does not change it: the optional sections below were
 added without a version change and are left out of the JSON when absent.
+
+`judge-checker report card.json --format md` reads version `"1"` of either card.
+Judge cards omit `card_type`. Reliability cards set it to `"reliability"`.
+An unknown type or a missing or unsupported version exits with code 2.
+A saved failed gate is displayed as a failure, but rendering the report still exits
+successfully. Run `validate` to enforce gates in CI.
 
 ## Fields (JSON)
 
