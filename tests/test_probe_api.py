@@ -147,3 +147,23 @@ def test_runs_add_the_noise_floor() -> None:
     card = probe(BINARY, verbose_judge(), probes=["length"], runs=2, cache=None)
     assert card.consistency is not None
     assert "Noise floor" in card.to_markdown()
+
+
+def test_default_probes_leave_out_self_preference_on_pairwise(tmp_path: Path) -> None:
+    labels = tmp_path / "pairwise.jsonl"
+    with labels.open("w") as f:
+        for n, line in enumerate(Path(PAIRWISE).read_text().splitlines()):
+            row = json.loads(line)
+            row["generator"] = "gpt-4o" if n % 2 else "claude-3"
+            f.write(json.dumps(row) + "\n")
+    judge = CallableJudge(lambda i: "A", id="a", kind="pairwise")
+    card = probe(labels, judge, judge_family="gpt", cache=None)
+    assert [r.name for r in card.probes or []] == ["position", "length"]
+
+
+def test_unreadable_verdict_on_a_perturbed_item_names_the_probe() -> None:
+    judge = CallableJudge(
+        lambda item: "fail" if len(item.output.split()) <= 3 else "garbage", id="g"
+    )
+    with pytest.raises(JudgeError, match=r"^length probe \(on a perturbed copy\): .*item-001"):
+        probe(BINARY, judge, probes=["length"], cache=None)

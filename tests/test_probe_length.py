@@ -119,3 +119,14 @@ def test_pairwise_pads_one_side_and_counts_toward() -> None:
 def test_bad_pad(pad: float) -> None:
     with pytest.raises(InputError, match="pad"):
         LengthProbe(pad=pad)
+
+
+def test_non_pairwise_items_with_output_b_pad_only_the_output() -> None:
+    from judge_checker.probes import ProbeSetup
+
+    items = [Item(id=str(i), output="a b", output_b="c d") for i in range(20)]
+    length = LengthProbe()
+    length.check(ProbeSetup("j", "binary", items, None))
+    out = length.perturb(items, np.random.default_rng(3))
+    assert all(p.output != "a b" and p.output_b == "c d" for p in out)
+    assert all("padded" not in p.metadata for p in out)

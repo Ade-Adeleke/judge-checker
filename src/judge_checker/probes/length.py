@@ -64,9 +64,10 @@ class LengthProbe:
         if isinstance(pad, bool) or not isinstance(pad, int | float) or not 0 < pad <= 5:
             raise InputError(f"pad={pad!r} must be more than 0 and at most 5, for example 0.25")
         self.pad = float(pad)
+        self._kind: str | None = None
 
     def check(self, setup: ProbeSetup) -> None:
-        """Accept every label kind: any judge can be probed for length.
+        """Accept every label kind, and note it: only a pairwise judge sees response B.
 
         Examples
         --------
@@ -74,9 +75,13 @@ class LengthProbe:
         >>> LengthProbe().check(ProbeSetup("j", "ordinal", [], None)) is None
         True
         """
+        self._kind = setup.kind
 
     def perturb(self, items: Sequence[Item], rng: np.random.Generator) -> list[Item]:
         """Return each item with its response (one of them, for pairwise) padded.
+
+        After ``check`` with a kind that is not pairwise, ``output_b`` is left alone, as that
+        judge never sees it.
 
         Examples
         --------
@@ -86,7 +91,7 @@ class LengthProbe:
         """
         out = []
         for item in items:
-            if item.output_b is None:
+            if item.output_b is None or self._kind not in (None, "pairwise"):
                 out.append(item.model_copy(update={"output": _pad(item.output, self.pad, rng)}))
                 continue
             side = "A" if int(rng.integers(2)) == 0 else "B"

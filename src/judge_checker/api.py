@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 
 from judge_checker._version import __version__
 from judge_checker.card import GateResult, JudgeCard
-from judge_checker.errors import InputError
+from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import (
     align_verdicts,
     category_names,
@@ -817,7 +817,9 @@ def _resolve_probes(
     if probes is None:
         names: list[str | Probe] = ["position"] if scale == "pairwise" else []
         names.append("length")
-        if any(item.metadata.get(generator_field) is not None for item in items):
+        if scale in ("binary", "ordinal") and any(
+            item.metadata.get(generator_field) is not None for item in items
+        ):
             names.append("self-preference")
     else:
         names = list(probes)
@@ -992,6 +994,8 @@ def probe(
                 )
             except _Stopped as stop:  # name the cap the caller set, and count every run
                 raise stop.after(spent, saved, max_calls) from None
+            except JudgeError as error:  # say which probe's changed copy it was
+                raise JudgeError(f"{p.name} probe (on a perturbed copy): {error}") from error
             spent += _calls(judge, before if isinstance(before, int) else None, run.n_calls)
             saved += len(run.verdicts)
             labels_after = {v.item_id: v.label for v in run.verdicts}  # type: ignore[misc]
