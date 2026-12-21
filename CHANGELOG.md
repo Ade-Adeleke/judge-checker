@@ -10,12 +10,21 @@ All notable changes to this project are documented here. The format follows
 
 - `judge-checker report` renders saved judge and reliability cards as Markdown or
   standalone, printable HTML (with the `html` extra), without rerunning an evaluation.
+  `to_html()` on both cards gives the same page from Python.
 - Bias probes: `judge-checker probe` and `probe()` run position (pairwise: swap A and B),
   length (pad responses with neutral filler) and self-preference (does the judge out-pass the
   humans more on its own model family's answers?) probes, each with a headline estimate and
   interval, a direction in words, details and example items, in a new optional `probes`
   section of the judge card. Probe calls share the verdict cache, `--max-calls` and the
   planned-calls line; `--runs 2` adds the noise floor and `--fail-over-bias` a CI gate.
+  Each probe is seeded by its name, so it changes the items the same way alone or with
+  others, and a probe rerun on its own reuses cached verdicts.
+
+### Changed
+
+- A judge card whose ordinal or nominal confusion matrix is not one row and one column per
+  level is now refused when it is loaded (`JudgeCard.model_validate`), not only by
+  `judge-checker report`.
 - The `Probe` protocol (`check`, `perturb`, `measure`) for custom probes, with
   `PositionProbe`, `LengthProbe` and `SelfPreferenceProbe` exported.
 
