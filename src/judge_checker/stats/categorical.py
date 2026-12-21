@@ -8,7 +8,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from scipy.stats import norm
 
 from judge_checker.errors import InputError
@@ -302,6 +302,15 @@ class CategoricalAgreement(BaseModel):
     krippendorff_alpha: Estimate
     alpha_level: Literal["nominal", "ordinal", "interval"]
     warnings: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _square_confusion(self) -> CategoricalAgreement:
+        n = len(self.levels)
+        if len(self.confusion) != n or any(len(row) != n for row in self.confusion):
+            raise ValueError(
+                f"confusion must be a {n} by {n} matrix, one row and one column per level"
+            )
+        return self
 
 
 def _level_text(value: float) -> str:

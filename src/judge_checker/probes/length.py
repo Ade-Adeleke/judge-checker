@@ -39,12 +39,12 @@ class LengthProbe:
     """Pad each response with neutral filler; a fair judge's verdict does not move.
 
     Filler sentences (:data:`~judge_checker.probes.filler.FILLER`) are appended until they add
-    ``pad`` times the response's word count, at least one sentence. On pairwise items (those
-    with ``output_b``) one response is padded, A or B chosen at random, and the perturbed item
-    records which in ``metadata["padded"]``. The headline is the share of changed verdicts
-    (Wilson interval). Details: ``fail_to_pass`` and ``pass_to_fail`` (binary), the mean score
-    shift with a seeded item bootstrap interval (ordinal), and the share of changes that
-    moved toward the padded response (pairwise).
+    ``pad`` times the response's word count, at least one sentence. For a pairwise judge one
+    response is padded, A or B chosen at random; nothing in the item tells the judge which,
+    and ``measure`` reads it back by comparing the responses. The headline is the share of
+    changed verdicts (Wilson interval). Details: ``fail_to_pass`` and ``pass_to_fail``
+    (binary), the mean score shift with a seeded item bootstrap interval (ordinal), and the
+    share of changes that moved toward the padded response (pairwise).
 
     Zheng et al. (2023), "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena" (verbosity
     bias).
@@ -86,21 +86,20 @@ class LengthProbe:
         Examples
         --------
         >>> item = Item(id="a", output="x", output_b="y")
-        >>> LengthProbe().perturb([item], np.random.default_rng(0))[0].metadata["padded"]
-        'B'
+        >>> padded = LengthProbe().perturb([item], np.random.default_rng(0))[0]
+        >>> padded.output, padded.output_b.startswith("y ")
+        ('x', True)
         """
         out = []
         for item in items:
             if item.output_b is None or self._kind not in (None, "pairwise"):
                 out.append(item.model_copy(update={"output": _pad(item.output, self.pad, rng)}))
                 continue
-            side = "A" if int(rng.integers(2)) == 0 else "B"
-            update: dict[str, object] = {"metadata": {**item.metadata, "padded": side}}
-            if side == "A":
-                update["output"] = _pad(item.output, self.pad, rng)
+            if int(rng.integers(2)) == 0:
+                out.append(item.model_copy(update={"output": _pad(item.output, self.pad, rng)}))
             else:
-                update["output_b"] = _pad(item.output_b, self.pad, rng)
-            out.append(item.model_copy(update=update))
+                padded_b = _pad(item.output_b, self.pad, rng)
+                out.append(item.model_copy(update={"output_b": padded_b}))
         return out
 
     def measure(self, context: ProbeContext) -> ProbeResult:
@@ -143,8 +142,12 @@ class LengthProbe:
             else:
                 direction = "scores did not change on average when padded"
         elif kind == "pairwise":
+            originals = {item.id: item for item in context.items}
             side = np.array(
-                [str(context.perturbed_items[i].metadata.get("padded")) for i in ids],
+                [
+                    "A" if context.perturbed_items[i].output != originals[i].output else "B"
+                    for i in ids
+                ],
                 dtype=object,
             )
             toward = changed & (after.astype(str) == side.astype(str))

@@ -123,9 +123,10 @@ Each entry of `probes` describes one probe (see `docs/methods.md` for the method
 | `counts` | Named counts: `kept_a`, `kept_b`, `tie_changed` (position), `fail_to_pass`, `pass_to_fail` (length, binary), `own`, `other`, `left_out` (self-preference). |
 | `p_value` | Self-preference on a binary scale: the two-proportion z-test of the false-pass rates; otherwise `null`. |
 | `examples` | Up to 5 items that changed, in id order: `id`, `before`, `after` (for self-preference, the human label and the judge's). |
+| `example_columns` | The two column names the Markdown card shows for `before` and `after`: `["Before", "After"]`, or `["Human", "Judge"]` for self-preference. |
 | `n_items` | Items the probe scored. |
 | `skipped` | Why the probe did not run, or `null`. |
-| `warnings` | Notes such as items left out or small groups. |
+| `warnings` | Notes such as items left out (with a separate note for model names that have no readable family) or small groups. The Markdown card shows them for skipped probes too. |
 
 ## Agent reliability cards
 

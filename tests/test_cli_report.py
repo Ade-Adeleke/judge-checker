@@ -123,3 +123,29 @@ def test_incomplete_confusion_matrix(tmp_path: Path, missing: str) -> None:
         result = runner.invoke(app, ["report", str(path), "--format", fmt])
         assert result.exit_code == 2
         assert "confusion" in result.stderr and not result.stdout
+
+
+def test_to_html_matches_the_report_command(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+    reliability = check_reliability({"a": [1, 0]}, k=2)
+    for saved in (card, reliability):
+        path = tmp_path / "card.json"
+        path.write_text(saved.to_json())
+        html = saved.to_html()
+        assert html.startswith("<!doctype html>")
+        assert runner.invoke(app, ["report", str(path), "--format", "html"]).stdout == html
+
+
+def test_bad_confusion_matrix_is_refused_by_the_model() -> None:
+    from pydantic import ValidationError
+
+    from judge_checker.card import JudgeCard
+
+    card = validate(
+        "examples/ordinal_labels.jsonl", "examples/ordinal_verdicts.jsonl", scale="ordinal"
+    )
+    data = json.loads(card.to_json())
+    data["agreement"]["confusion"].pop()
+    with pytest.raises(ValidationError, match="confusion must be a 5 by 5 matrix"):
+        JudgeCard.model_validate(data)

@@ -76,6 +76,18 @@ class ReliabilityCard(BaseModel):
 
         return render_reliability(self)
 
+    def to_html(self) -> str:
+        """Render the Markdown report as one self-contained, printable HTML page (html extra).
+
+        Examples
+        --------
+        >>> "<h1>Agent reliability</h1>" in check_reliability({"a": [1, 0]}, k=2).to_html()
+        True
+        """
+        from judge_checker.report.html import _render_html
+
+        return _render_html(self)
+
 
 def _scores(
     c: NDArray[np.int64], n: NDArray[np.int64], k: int

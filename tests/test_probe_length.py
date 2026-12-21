@@ -28,7 +28,9 @@ def ctx(
     ids = [f"i{n}" for n in range(len(baseline))]
     items = [Item(id=i, output="x", output_b="y") for i in ids]
     perturbed_items = {
-        i: Item(id=i, output="x", output_b="y", metadata={"padded": side})
+        i: Item(
+            id=i, output="x pad" if side == "A" else "x", output_b="y pad" if side == "B" else "y"
+        )
         for i, side in zip(ids, padded or ["A"] * len(ids), strict=True)
     }
     return ProbeContext(
@@ -104,10 +106,10 @@ def test_ordinal_mean_shift() -> None:
 def test_pairwise_pads_one_side_and_counts_toward() -> None:
     items = [Item(id=str(i), output="a b", output_b="c d") for i in range(20)]
     out = LengthProbe().perturb(items, np.random.default_rng(3))
-    assert {p.metadata["padded"] for p in out} == {"A", "B"}
+    assert {p.output != "a b" for p in out} == {True, False}
     for p in out:
-        assert (p.output != "a b") == (p.metadata["padded"] == "A")
-        assert (p.output_b != "c d") == (p.metadata["padded"] == "B")
+        assert (p.output != "a b") != (p.output_b != "c d")  # exactly one side padded
+        assert "padded" not in p.metadata  # the judge sees no hint of which
     r = LengthProbe().measure(
         ctx("pairwise", ["B", "A", "tie"], ["A", "A", "B"], padded=["A", "A", "B"])
     )

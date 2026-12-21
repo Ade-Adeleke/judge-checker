@@ -194,6 +194,9 @@ def _probe_lines(card: JudgeCard, level: str) -> list[str]:
         ]
     for r in card.probes:
         if r.headline is None:
+            if r.warnings:
+                lines += ["", f"### {_text(r.name)}", ""]
+                lines += [f"- {_text(w)}" for w in r.warnings]
             continue
         lines += ["", f"### {_text(r.name)}", ""]
         details = [f"{name}: {count}" for name, count in r.counts.items()]
@@ -208,7 +211,8 @@ def _probe_lines(card: JudgeCard, level: str) -> list[str]:
         lines += [f"- {_text(d)}" for d in details]
         lines += [f"- {_text(w)}" for w in r.warnings]
         if r.examples:
-            lines += ["", "| Item | Before | After |", "|---|---|---|"]
+            before, after = (_text(c) for c in r.example_columns)
+            lines += ["", f"| Item | {before} | {after} |", "|---|---|---|"]
             lines += [
                 f"| {_text(e.id)} | {_text(e.before)} | {_text(e.after)} |" for e in r.examples
             ]

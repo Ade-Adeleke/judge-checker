@@ -238,7 +238,8 @@ print(
 kappa 0.68 (95% CI 0.58 to 0.78), gates passed: True
 ```
 
-`card.to_json()` and `card.to_markdown()` render the card. The JSON is strict (undefined
+`card.to_json()` and `card.to_markdown()` render the card, and `card.to_html()` (with the
+`html` extra) makes one self-contained, printable HTML page. The JSON is strict (undefined
 numbers are `null`), carries a `schema_version`, and is described in
 [docs/judge-card.md](docs/judge-card.md). Lower-level pieces (`load_labels`, `load_verdicts`,
 `align_verdicts`, `binary_agreement`) are exported too.
@@ -566,7 +567,8 @@ pip install "judge-checker[html]"
 judge-checker report results/card.json --format html > report.html
 ```
 
-Markdown is the default. The HTML file works offline and can be printed from a browser.
+Markdown is the default. The HTML file works offline and can be printed from a browser. In
+Python, `to_html()` on a judge or reliability card gives the same page.
 See [the card schema](docs/judge-card.md#schema-version) for compatible inputs.
 
 ## What is measured

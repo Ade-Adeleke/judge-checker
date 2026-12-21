@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import tempfile
+import zlib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -38,7 +39,7 @@ from judge_checker.probes import (
     SelfPreferenceProbe,
 )
 from judge_checker.probes.gates import probe_gates
-from judge_checker.stats.agreement import BinaryAgreement, binary_agreement
+from judge_checker.stats.agreement import BinaryAgreement, _is_int, binary_agreement
 from judge_checker.stats.categorical import (
     CategoricalAgreement,
     categorical_agreement,
@@ -924,6 +925,13 @@ def probe(
         or fail_over_bias < 0
     ):
         raise InputError(f"fail_over_bias={fail_over_bias!r} must be a number of 0 or more")
+    if not _is_int(seed) or seed < 0:
+        raise InputError(f"seed={seed!r} is not valid; use a whole number of 0 or more")
+    if not isinstance(generator_field, str) or not generator_field.strip():
+        raise InputError(
+            f"generator_field={generator_field!r} must name the column with each answer's "
+            "model, such as generator"
+        )
     label_set = _load_live_labels(labels, scale)
     items = list(label_set.items)
     resolved = _resolve_probes(
@@ -939,9 +947,11 @@ def probe(
     setup = ProbeSetup(judge_id=judge.id, kind=scale, items=items, model=model)
     for p in resolved:
         p.check(setup)
+    # Seed each probe by its name, so it changes the items the same way alone or with others
+    # (and a probe run on its own reuses the verdicts cached by a fuller run).
     perturbed = [
-        list(p.perturb(items, np.random.default_rng([seed, index])))
-        for index, p in enumerate(resolved)
+        list(p.perturb(items, np.random.default_rng([seed, zlib.crc32(p.name.encode())])))
+        for p in resolved
     ]
     if on_plan is not None:
         on_plan("labelled items", *plan_calls(judge, items, runs=runs, cache=cache))

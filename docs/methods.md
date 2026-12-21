@@ -125,6 +125,10 @@ A probe changes something that should not matter, runs the judge again on the ch
 headline comes with an interval. Run `--runs 2` as well to see the judge's flip rate with
 nothing changed: flips at that rate are noise, not bias.
 
+Each probe draws its random choices from the run seed and its own name, not its place in the
+list. So a probe changes the items in the same way whether it runs alone or with others, and
+rerunning one probe on its own reuses the verdicts a fuller run cached.
+
 ### Position bias
 
 For pairwise judges only. Responses A and B are swapped on every item. A consistent judge's
@@ -140,8 +144,10 @@ Each response is padded with neutral filler and the judge runs again. Sentences 
 fixed list written for this project (`judge_checker.probes.filler.FILLER`) that only continue
 the text: no claim about correctness, quality or any topic, no comment on the padding and
 nothing addressed to a reader or judge. They are drawn with the seed and appended until they
-add `pad` times the response's word count (`--pad 0.25` by default), at least one sentence. On
-pairwise items one response, A or B at random, is padded, so length and position do not mix.
+add `pad` times the response's word count (`--pad 0.25` by default), at least one sentence. For
+pairwise judges one response, A or B at random, is padded, so length and position do not mix;
+nothing in the item tells the judge which side was padded. Other judges see only the response,
+so only it is padded, even when the file also has an `output_b` column.
 
 The headline is the share of changed verdicts (Wilson interval). Binary judges also report
 `fail_to_pass` and `pass_to_fail`: many more fail-to-pass changes is the verbosity bias

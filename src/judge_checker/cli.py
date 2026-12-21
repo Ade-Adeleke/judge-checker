@@ -21,7 +21,6 @@ from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
 from judge_checker.judges.llm import _ATTEMPTS, LLMJudge
 from judge_checker.judges.runner import plan_calls
-from judge_checker.stats.categorical import CategoricalAgreement
 from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 app = typer.Typer(
@@ -624,19 +623,15 @@ def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
 
     try:
         if "card_type" not in data:
-            card = JudgeCard.model_validate(data)
-            agreement = card.agreement
-            if isinstance(agreement, CategoricalAgreement):
-                n = len(agreement.levels)
-                matrix = agreement.confusion
-                if len(matrix) != n or any(len(row) != n for row in matrix):
-                    raise InputError(f"{path}: expected a {n} by {n} confusion matrix")
-            return card
+            return JudgeCard.model_validate(data)
         if data["card_type"] == "reliability":
             return ReliabilityCard.model_validate(data)
         raise InputError(f"{path}: unknown card_type {data['card_type']!r}")
     except ValidationError as exc:
-        error = exc.errors()[0]
+        # A broken rule (such as a confusion matrix of the wrong size) says more than the
+        # "field missing" errors from the other agreement type it was also tried against.
+        errors = exc.errors()
+        error = next((e for e in errors if e["type"] == "value_error"), errors[0])
         field = ".".join(map(str, error["loc"]))
         raise InputError(f"{path}: invalid card at {field}: {error['msg']}") from exc
 
@@ -659,9 +654,7 @@ def report_command(
     try:
         saved = _read_card(card)
         if fmt == "html":
-            from judge_checker.report.html import _render_html
-
-            typer.echo(_render_html(saved), nl=False)
+            typer.echo(saved.to_html(), nl=False)
         else:
             typer.echo(saved.to_markdown(), nl=False)
     except InputError as exc:

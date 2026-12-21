@@ -171,3 +171,26 @@ def test_seeded() -> None:
 
     assert run(5) == run(5)
     assert run(5).headline.value == run(6).headline.value  # type: ignore[union-attr]
+
+
+def test_examples_are_labelled_human_and_judge() -> None:
+    r = SelfPreferenceProbe().measure(
+        ctx(gens=["gpt", "gpt", "claude", "claude"], human=[0, 1, 0, 1], judge=[1, 1, 0, 1])
+    )
+    assert r.example_columns == ["Human", "Judge"]
+    assert [(e.id, e.before, e.after) for e in r.examples] == [("i00", "fail", "pass")]
+
+
+def test_unreadable_family_is_named_in_its_own_warning() -> None:
+    r = SelfPreferenceProbe().measure(
+        ctx(
+            gens=["gpt", "claude", "123", None, "gpt"],
+            human=[1, 0, 1, 1, float("nan")],
+            judge=[1, 0, 1, 1, 1],
+        )
+    )
+    assert r.counts["left_out"] == 3
+    assert "1 item whose 'generator' value has no model family (such as '123') was left out" in (
+        " ".join(r.warnings)
+    )
+    assert "2 items without a human label or a 'generator' value were left out." in r.warnings
