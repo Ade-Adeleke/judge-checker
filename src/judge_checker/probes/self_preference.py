@@ -201,6 +201,7 @@ class SelfPreferenceProbe:
         by_id = {item.id: item for item in context.items}
         kept: list[tuple[str, bool, float, float]] = []
         has_field = False
+        unreadable: list[str] = []
         for i, human in zip(context.ids, context.human, strict=True):
             value = by_id[i].metadata.get(self.field)
             if value is None or str(value).strip() == "":
@@ -211,15 +212,23 @@ class SelfPreferenceProbe:
             try:
                 own = family(str(value)) == own_family
             except InputError:
+                unreadable.append(str(value))
                 continue
             kept.append((i, own, float(human), float(context.baseline[i])))
         left_out = len(context.ids) - len(kept)
         warnings = []
-        if left_out:
-            noun = "item" if left_out == 1 else "items"
+        if unreadable:
+            n = len(unreadable)
             warnings.append(
-                f"{left_out} {noun} without a human label or a '{self.field}' value "
-                f"{'was' if left_out == 1 else 'were'} left out."
+                f"{n} {'item' if n == 1 else 'items'} whose '{self.field}' value has no model "
+                f"family (such as {unreadable[0]!r}) {'was' if n == 1 else 'were'} left out; "
+                "a family is the leading letters of a model name, such as gpt in gpt-4o."
+            )
+        missing = left_out - len(unreadable)
+        if missing:
+            warnings.append(
+                f"{missing} {'item' if missing == 1 else 'items'} without a human label or a "
+                f"'{self.field}' value {'was' if missing == 1 else 'were'} left out."
             )
         if not has_field:
             return self._skip(
@@ -290,6 +299,7 @@ class SelfPreferenceProbe:
             counts={"own": n_own, "other": n_other, "left_out": left_out},
             p_value=p_value,
             examples=examples,
+            example_columns=["Human", "Judge"],
             n_items=len(kept),
             warnings=warnings,
         )

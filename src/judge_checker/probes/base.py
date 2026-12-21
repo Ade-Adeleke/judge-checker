@@ -52,7 +52,8 @@ class ProbeResult(BaseModel):
     ``headline`` is ``None`` when the probe was skipped (``skipped`` says why). ``metric``
     names what the headline measures (``flip_rate`` for position and length,
     ``excess_pass_gap`` for self-preference). ``estimates`` and ``counts`` hold the
-    probe-specific details, and ``examples`` up to 5 items that changed.
+    probe-specific details, and ``examples`` up to 5 items that changed, under the two column
+    names in ``example_columns`` (``Before`` and ``After`` unless the probe says otherwise).
 
     Examples
     --------
@@ -69,6 +70,9 @@ class ProbeResult(BaseModel):
     counts: dict[str, int] = Field(default_factory=dict)
     p_value: float | None = None
     examples: list[ProbeExample] = Field(default_factory=list)
+    example_columns: list[str] = Field(
+        default_factory=lambda: ["Before", "After"], min_length=2, max_length=2
+    )
     n_items: int = Field(ge=0)
     skipped: str | None = None
     warnings: list[str] = Field(default_factory=list)

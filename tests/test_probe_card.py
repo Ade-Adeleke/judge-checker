@@ -116,3 +116,26 @@ def test_undefined_estimate_shows_its_count_without_an_interval() -> None:
     text = c.to_markdown()
     assert "- toward_padded: undefined (n 0)" in text
     assert "undefined (undefined" not in text
+
+
+def test_examples_table_uses_the_probe_column_names() -> None:
+    r = result()
+    r.example_columns = ["Human", "Judge"]
+    c = card()
+    c.probes = [r]
+    md = c.to_markdown()
+    assert "| Item | Human | Judge |" in md and "| Item | Before | After |" not in md
+    assert ProbeResult.model_validate(json.loads(result().model_dump_json())).example_columns == [
+        "Before",
+        "After",
+    ]
+
+
+def test_skipped_probe_shows_its_warnings() -> None:
+    s = skipped_result()
+    s.warnings = ["3 items without a human label or a 'generator' value were left out."]
+    c = card()
+    c.probes = [s]
+    md = c.to_markdown()
+    assert "### self-preference" in md
+    assert "- 3 items without a human label or a 'generator' value were left out." in md
