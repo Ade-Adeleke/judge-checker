@@ -554,6 +554,21 @@ both interval endpoints equal its score.
 Markdown shows the ten largest gaps and JSON includes all tasks. Variance is the empirical
 variance of binary outcomes, `p(1-p)` for `p = c/n`.
 
+## Read a saved card
+
+Use the `results/card.json` from the example above or a judge card saved by `validate`.
+The report uses the recorded estimates, intervals and gate outcomes. It does not need
+the source files or call a judge.
+
+```bash
+judge-checker report results/card.json --format md
+pip install "judge-checker[html]"
+judge-checker report results/card.json --format html > report.html
+```
+
+Markdown is the default. The HTML file works offline and can be printed from a browser.
+See [the card schema](docs/judge-card.md#schema-version) for compatible inputs.
+
 ## What is measured
 
 **Binary (pass/fail):** percent agreement (reported, but flagged as not chance-corrected),
@@ -606,8 +621,8 @@ annotators. `tests/test_performance.py` guards this.
 ## Planned
 
 Bias probes (position, length and self-preference) are on `main` for v0.3. After that come
-adapters for Inspect, DeepEval, Promptfoo and MLflow (v0.4), then an HTML card
-and a README badge (v0.5), and a stable API with a docs site (v1.0). The
+adapters for Inspect, DeepEval, Promptfoo and MLflow (v0.4), then a README badge (v0.5),
+and a stable API with a docs site (v1.0). The
 [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
 its milestone. Ideas and requests are welcome as new issues.
 
