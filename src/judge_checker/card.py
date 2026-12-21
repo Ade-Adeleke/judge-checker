@@ -141,3 +141,17 @@ class JudgeCard(BaseModel):
         from judge_checker.report.markdown import render_markdown
 
         return render_markdown(self)
+
+    def to_html(self) -> str:
+        """Render the card as one self-contained, printable HTML page (needs the html extra).
+
+        Examples
+        --------
+        >>> from judge_checker import validate
+        >>> card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+        >>> card.to_html().splitlines()[0]
+        '<!doctype html>'
+        """
+        from judge_checker.report.html import _render_html
+
+        return _render_html(self)
