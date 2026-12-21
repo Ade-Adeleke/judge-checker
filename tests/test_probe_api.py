@@ -167,3 +167,39 @@ def test_unreadable_verdict_on_a_perturbed_item_names_the_probe() -> None:
     )
     with pytest.raises(JudgeError, match=r"^length probe \(on a perturbed copy\): .*item-001"):
         probe(BINARY, judge, probes=["length"], cache=None)
+
+
+def longer_judge(calls: list[str] | None = None) -> CallableJudge:
+    """Prefers the longer response: sensitive to which side the length probe pads."""
+
+    def fn(item: Item) -> str:
+        if calls is not None:
+            calls.append(item.id)
+        a, b = len(item.output.split()), len((item.output_b or "").split())
+        return "A" if a > b else "B" if b > a else "tie"
+
+    return CallableJudge(fn, id="longer", kind="pairwise")
+
+
+def test_a_probe_perturbs_the_same_alone_or_with_others() -> None:
+    cache = VerdictCache(":memory:")
+    together = probe(PAIRWISE, longer_judge(), probes=["position", "length"], cache=cache)
+    calls: list[str] = []
+    alone = probe(PAIRWISE, longer_judge(calls), probes=["length"], cache=cache)
+    assert (together.probes or [])[1] == (alone.probes or [])[0]
+    assert calls == []  # every length verdict came from the cache
+
+
+def test_negative_seed_before_any_call() -> None:
+    calls: list[str] = []
+    with pytest.raises(InputError, match=r"seed=-1 is not valid; use a whole number of 0"):
+        probe(BINARY, verbose_judge(calls), seed=-1, cache=None)
+    assert calls == []
+
+
+@pytest.mark.parametrize("field", ["", "  "])
+def test_empty_generator_field_even_with_default_probes(field: str) -> None:
+    calls: list[str] = []
+    with pytest.raises(InputError, match="generator_field=.* must name the column"):
+        probe(BINARY, verbose_judge(calls), generator_field=field, cache=None)
+    assert calls == []
