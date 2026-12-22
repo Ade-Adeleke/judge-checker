@@ -4,15 +4,17 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.2 is released.** Install it with `pip install judge-checker`, or
+> **Status: v0.3 is released.** Install it with `pip install judge-checker`, or
 > `pip install "judge-checker[llm]"` to run LLM judges. Validate a judge you have already run
 > against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
 > a YAML file and get agreement, consistency across runs and a pass rate corrected for the
-> judge's error rate from one command (`judge-checker estimate`). Each run writes a judge card
-> (JSON and Markdown). For agents, `judge-checker reliability` reports pass@k and pass^k from
-> repeated trials. Unreleased: bias probes (`judge-checker probe`) for position, length and
-> self-preference. See the [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
+> judge's error rate from one command (`judge-checker estimate`). `judge-checker probe` checks
+> the judge for position, length and self-preference bias. Each run writes a judge card (JSON
+> and Markdown), and `judge-checker report` turns a saved card into a printable HTML page
+> (`pip install "judge-checker[html]"`). For agents, `judge-checker reliability` reports pass@k
+> and pass^k from repeated trials. See the
+> [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
 
@@ -622,9 +624,9 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-Bias probes (position, length and self-preference) are on `main` for v0.3. After that come
-adapters for Inspect, DeepEval, Promptfoo and MLflow (v0.4), then a README badge (v0.5),
-and a stable API with a docs site (v1.0). The
+Next is v0.4: adapters that read results from Inspect, DeepEval, Promptfoo and MLflow, so you
+can check the judges you already run there. Then a README badge and a GitHub Action example
+(v0.5), and a stable API with a docs site (v1.0). The
 [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
 its milestone. Ideas and requests are welcome as new issues.
 
