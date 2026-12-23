@@ -18,7 +18,8 @@ def save_for_validate(
 ) -> tuple[Path, Path]:
     """Write ``labels.jsonl`` and ``verdicts.jsonl`` and return their paths.
 
-    ``labels`` has one annotator; a missing label is written as ``null``.
+    One annotator is written as ``human_label``, several as ``human_label_<annotator>`` each. A
+    missing label is written as ``null``.
 
     Examples
     --------
@@ -31,9 +32,15 @@ def save_for_validate(
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     labels_path, verdicts_path = out / "labels.jsonl", out / "verdicts.jsonl"
+    several = len(labels.annotators) > 1
+    columns = [f"human_label_{name}" if several else "human_label" for name in labels.annotators]
     rows = [
-        {"id": item_id, "human_label": None if np.isnan(label) else int(label)}
-        for item_id, label in zip(labels.ids, labels.matrix[:, 0], strict=True)
+        {"id": item_id}
+        | {
+            column: None if np.isnan(label) else int(label)
+            for column, label in zip(columns, row, strict=True)
+        }
+        for item_id, row in zip(labels.ids, labels.matrix, strict=True)
     ]
     labels_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     save_verdicts(verdicts, verdicts_path)
