@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- README badge: `--format badge` on `validate`, `estimate`, `probe` and `report` (and
+  `card.to_badge()`) gives the JSON for a shields.io endpoint badge, such as `judge kappa
+  0.68 [0.58, 0.78]`. The colour follows the lower end of the interval, and a failed gate makes
+  it red. See `docs/judge-card.md`.
 - Promptfoo adapter: `judge_checker.adapters.promptfoo.load_promptfoo()` reads a results export
   (JSON, JSONL or the web viewer's download) into items, the judge's own verdicts and the manual
   ratings, so you can check a Promptfoo judge against your ratings. Rows that errored, were not

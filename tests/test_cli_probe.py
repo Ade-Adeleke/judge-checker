@@ -111,3 +111,11 @@ def test_options_reach_the_probes(tmp_path: Path, fake: Verbose) -> None:
     assert "Noise floor" in (out / "card.md").read_text()
     bad = run(tmp_path, "--pad", "9")
     assert bad.exit_code == 2 and "pad" in bad.stderr
+
+
+def test_failed_bias_gate_reaches_the_badge(tmp_path: Path, fake: Verbose) -> None:
+    out = tmp_path / "out"
+    result = run(tmp_path, "--out", str(out), "--format", "badge", "--fail-over-bias", "0.1")
+    assert result.exit_code == 1, result.output
+    badge = json.loads((out / "badge.json").read_text())
+    assert badge["message"].endswith(", gate failed") and badge["color"] == "red"

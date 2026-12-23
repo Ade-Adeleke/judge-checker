@@ -249,5 +249,7 @@ error, never a guess.
   American Statistician 54.
 - Lang, Z. and Reiczigel, J. (2014), "Confidence limits for prevalence of disease adjusted for
   estimated sensitivity and specificity", Preventive Veterinary Medicine 113.
+- Landis, J. R. and Koch, G. G. (1977), "The measurement of observer agreement for categorical
+  data", Biometrics 33 (the cut points of the [badge](judge-card.md#badge) colours).
 - Wilson, E. B. (1927), "Probable inference, the law of succession, and statistical inference",
   JASA 22.

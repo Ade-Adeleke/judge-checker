@@ -199,8 +199,8 @@ instead.
 
 | Flag | Meaning |
 |---|---|
-| `--out DIR` | Write `card.json` and/or `card.md` into `DIR` (created if needed). Without it the card is printed. |
-| `--format md,json` | Which formats to produce (default `md`). Several formats need `--out`. |
+| `--out DIR` | Write `card.json`, `card.md` and/or `badge.json` into `DIR` (created if needed). Without it the card is printed. |
+| `--format md,json,badge` | Which formats to produce (default `md`). Several formats need `--out`. `badge` is the JSON for a [README badge](#readme-badge). |
 | `--ci 0.95` | Confidence level. |
 | `--scale binary\|ordinal\|nominal\|pairwise` | The label scale (default `binary`). |
 | `--levels MIN-MAX` | Ordinal scale, such as `1-5` (default: the scores seen). |
@@ -223,6 +223,45 @@ Same inputs and seed give byte-identical cards.
     --out judge-card --format json,md --fail-under-kappa 0.6
 ```
 
+### README badge
+
+`--format badge` writes `badge.json`, which [shields.io](https://shields.io/badges/endpoint-badge)
+turns into a badge. The example data gives:
+
+```bash
+judge-checker validate --labels examples/labels.jsonl --verdicts examples/verdicts.jsonl \
+  --format badge
+```
+
+```json
+{
+  "schemaVersion": 1,
+  "label": "judge kappa",
+  "message": "0.68 [0.58, 0.78]",
+  "color": "yellow"
+}
+```
+
+1. **Make the file:** add `badge` to the formats of your run, as in `--out judge-card
+   --format json,md,badge`, or use a saved card:
+   `judge-checker report judge-card/card.json --format badge > badge.json`.
+2. **Host it** at a public `https` address, for example by committing it to a public repository
+   and using its `raw.githubusercontent.com` address, or with GitHub Pages. shields.io refuses
+   `github.com` addresses and cannot read private repositories.
+3. **Show it**, linked to the full card:
+
+```markdown
+[![judge kappa](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOWNER%2FREPO%2Fmain%2Fjudge-card%2Fbadge.json)](judge-card/card.md)
+```
+
+With several judges, add `&label=helpfulness%20kappa` to the image address to name each one.
+
+The colour follows the **lower end of the interval**, so a high kappa from few items does not
+look strong. A failed gate makes the badge red. The badge does not show the card's warnings,
+which is why it should link to the card. The full rule is in
+[docs/judge-card.md](docs/judge-card.md#badge). The file changes only when what the badge shows
+changes. If `validate` stops on bad input (exit code 2), the old file stays as it was.
+
 ### From Python
 
 ```python
@@ -241,9 +280,9 @@ kappa 0.68 (95% CI 0.58 to 0.78), gates passed: True
 ```
 
 `card.to_json()` and `card.to_markdown()` render the card, and `card.to_html()` (with the
-`html` extra) makes one self-contained, printable HTML page. The JSON is strict (undefined
-numbers are `null`), carries a `schema_version`, and is described in
-[docs/judge-card.md](docs/judge-card.md). Lower-level pieces (`load_labels`, `load_verdicts`,
+`html` extra) makes one self-contained, printable HTML page. `card.to_badge()` gives the badge
+JSON. The card's own JSON is strict (undefined numbers are `null`), carries a `schema_version`,
+and is described in [docs/judge-card.md](docs/judge-card.md). Lower-level pieces (`load_labels`, `load_verdicts`,
 `align_verdicts`, `binary_agreement`) are exported too.
 
 ## Corrected pass rate
@@ -642,7 +681,7 @@ annotators. `tests/test_performance.py` guards this.
 v0.4 is complete: adapters read results from [Promptfoo](docs/integrations/promptfoo.md),
 [Inspect](docs/integrations/inspect.md), [DeepEval](docs/integrations/deepeval.md) and
 [MLflow](docs/integrations/mlflow.md), so you can check the judges you already run there.
-Next is a README badge and a GitHub Action example (v0.5), and a stable API with a docs site
+Next is a GitHub Action example (v0.5), and a stable API with a docs site
 (v1.0). The [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks
 every item and its milestone. Ideas and requests are welcome as new issues.
 
