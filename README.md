@@ -616,6 +616,10 @@ Ordinal: whole numbers (`3`, `"3"` and `3.0` are the same). Nominal: any text or
 (trimmed, case-sensitive). An empty cell is a missing human label (with several annotators, an
 annotator who skipped an item); the judge must answer every item. Bad input fails with the file name and line number.
 
+**From Promptfoo:** `load_promptfoo("results.json")` reads an `llm-rubric` (or other) judge's
+verdicts and the pass/fail ratings you gave in Promptfoo's web viewer. See
+[docs/integrations/promptfoo.md](docs/integrations/promptfoo.md).
+
 ## Performance
 
 End to end (loading the files included), `validate` on 100,000 items takes about 3 to 4 seconds
@@ -624,11 +628,11 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-Next is v0.4: adapters that read results from Inspect, DeepEval, Promptfoo and MLflow, so you
-can check the judges you already run there. Then a README badge and a GitHub Action example
-(v0.5), and a stable API with a docs site (v1.0). The
-[roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and
-its milestone. Ideas and requests are welcome as new issues.
+Next is v0.4: adapters that read results from Inspect, DeepEval and MLflow, so you can check
+the judges you already run there ([Promptfoo](docs/integrations/promptfoo.md) works already).
+Then a README badge and a GitHub Action example (v0.5), and a stable API with a docs site
+(v1.0). The [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks
+every item and its milestone. Ideas and requests are welcome as new issues.
 
 ## Development
 
