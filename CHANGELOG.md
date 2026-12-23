@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format follows
   that errored, were not scored, were withdrawn or got partial credit are listed by id. Before
   Python 3.14, `.eval` logs need the `inspect` extra (`backports.zstd`). Written against Inspect
   0.3.297; see `docs/integrations/inspect.md`.
+- DeepEval adapter: `judge_checker.adapters.deepeval.load_deepeval()` reads one metric's own verdicts
+  from a test run DeepEval saved as JSON, for single-turn and conversational test cases. The file
+  has no human verdicts, so you fill in the saved `labels.jsonl`. Test cases where the metric
+  errored, gave no pass or fail, did not run or appears more than once are listed by id. Written
+  against DeepEval 4.3.7; see `docs/integrations/deepeval.md`.
 
 ### Fixed
 
