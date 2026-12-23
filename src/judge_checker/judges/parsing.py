@@ -19,7 +19,9 @@ _BARE_BINARY = {"pass": 1, "yes": 1, "true": 1, "1": 1, "fail": 0, "no": 0, "fal
 _TIE_WORDS = {"tie", "tied", "draw"}
 _NEGATORS = {"not", "no", "never", "cannot", "without", "hardly"}
 _NEGATION_WINDOW = 3  # a negator this many words before a verdict makes it ambiguous
-_TOKEN = re.compile(r"[A-Za-z]+|\d+(?:\.\d+)?")
+# One full stop, "!" or "?" before a capitalised word; not an ellipsis or an initial ("e.g.").
+_SENTENCE_END = r"(?<![.!?])(?<!\b[A-Za-z])[.!?](?=[\"')\]*_]*\s+[\"'(\[*_]*[A-Z])"
+_TOKEN = re.compile(rf"[A-Za-z]+|\d+(?:\.\d+)?|{_SENTENCE_END}")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _BARE = re.compile(
     r"^(?:(?:final\s+)?(?:verdict|answer|result|label|decision|judgement|judgment|grade)"
@@ -58,7 +60,7 @@ def _lines(text: str) -> list[str]:
 
 
 def _tokens(line: str) -> list[str]:
-    """Return the words and numbers in ``line``, with "n't" read as "not"; case is kept."""
+    """Return the words, numbers and sentence ends in ``line``, with "n't" read as "not"."""
     return _TOKEN.findall(re.sub(r"n't\b", " not", line, flags=re.IGNORECASE))
 
 
@@ -70,8 +72,14 @@ def _bare(line: str) -> str | None:
 
 
 def _negated(tokens: list[str], index: int) -> bool:
-    before = tokens[max(0, index - _NEGATION_WINDOW) : index]
-    return any(t.lower() in _NEGATORS for t in before)
+    for n in range(index - 1, max(0, index - _NEGATION_WINDOW) - 1, -1):
+        if tokens[n] in ".!?":
+            # An earlier sentence does not negate the verdict, unless it ends in the negator
+            # ("No. PASS"), which may itself be the answer.
+            return n > 0 and tokens[n - 1].lower() in _NEGATORS
+        if tokens[n].lower() in _NEGATORS:
+            return True
+    return False
 
 
 def _binary(text: str) -> int:
@@ -124,7 +132,7 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
         raise InputError("a nominal judge needs labels, for example labels: [cat, dog]")
     for line in reversed(_lines(text)):
         hits = [
-            (label, match.start())
+            (label, match)
             for label in labels
             for match in re.finditer(rf"(?<!\w){re.escape(label)}(?!\w)", line, re.IGNORECASE)
         ]
@@ -135,9 +143,9 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
             raise ReplyError(
                 f"the verdict line names several labels ({', '.join(names)}): {_quote(text)}"
             )
-        for _, start in hits:
-            before = _tokens(line[:start])
-            if _negated(before, len(before)):
+        for _, match in hits:
+            tokens = _tokens(line[: match.end()])
+            if _negated(tokens, len(tokens) - len(_tokens(match.group()))):
                 raise ReplyError(f"the label is negated, so it is unclear: {_quote(text)}")
         return names[0]
     raise ReplyError(f"none of the labels ({', '.join(labels)}) is in the reply: {_quote(text)}")
@@ -180,9 +188,9 @@ def parse_reply(
     the one whole number left after rubric text (1-5, 1 to 5, /5, out of 5, 1 = poor, 2nd) is
     removed; it must lie in ``levels``. Nominal: one of ``labels``. Pairwise: a capital A or B,
     or tie/draw. A verdict line that names more than one verdict, or has a negator ("not",
-    "no", "never", "cannot", "without", "hardly") up to three words before the verdict, is an
-    error. With ``pattern``, the first capture group of a case-insensitive search of the whole
-    reply is read by the same rules.
+    "no", "never", "cannot", "without", "hardly") up to three words before the verdict in the
+    same sentence, is an error. With ``pattern``, the first capture group of a case-insensitive
+    search of the whole reply is read by the same rules.
 
     Raises
     ------

@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   rated, or have no single judge verdict are listed by id. Written against Promptfoo 0.128.0; see
   `docs/integrations/promptfoo.md`.
 
+### Fixed
+
+- `LLMJudge` no longer refuses a verdict as negated because of a word in the sentence before it,
+  as in "No issues found. PASS". A negator in the verdict's own sentence is still refused.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

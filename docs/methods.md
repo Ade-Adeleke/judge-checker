@@ -199,7 +199,10 @@ error, never a guess.
   only a, b or tie, or the words tie, tied or draw.
 - A verdict line that names more than one verdict, or has a negator ("not", "no", "never",
   "cannot", "without", "hardly", or "n't") up to three words before the verdict ("this is not
-  a pass", "isn't a pass"), is rejected rather than guessed.
+  a pass", "isn't a pass"), is rejected rather than guessed. The words must be in the same
+  sentence: "No issues found. PASS" is a pass. A sentence ends at one ".", "!" or "?" before a
+  capitalised word, so a longer abbreviation there ("not Dr. Lee's PASS") is taken for one too.
+  "No. PASS" is still rejected, because "No" may itself be the answer.
 - With `parse:` the first capture group of a case-insensitive regex search of the whole reply
   is read by the same rules.
 - An empty or rejected reply is asked once more (both calls count toward `--max-calls`); a
