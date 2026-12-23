@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Promptfoo adapter: `judge_checker.adapters.promptfoo.load_promptfoo()` reads a results export
+  (JSON, JSONL or the web viewer's download) into items, the judge's own verdicts and the manual
+  ratings, so you can check a Promptfoo judge against your ratings. Rows that errored, were not
+  rated, or have no single judge verdict are listed by id. Written against Promptfoo 0.128.0; see
+  `docs/integrations/promptfoo.md`.
+
 ### Fixed
 
 - `LLMJudge` no longer refuses a verdict as negated because of a word in the sentence before it,
