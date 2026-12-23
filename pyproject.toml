@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "judge-checker"
-version = "0.3.0"
+version = "0.4.0"
 description = "Check whether your LLM judge can be trusted, and correct the scores it produces."
 readme = "README.md"
 license = "Apache-2.0"
