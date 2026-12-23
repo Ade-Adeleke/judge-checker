@@ -90,3 +90,47 @@ def test_pairwise_negation_is_an_error() -> None:
 def test_nominal_negation_is_an_error() -> None:
     with pytest.raises(ReplyError, match="negat"):
         parse_reply("not cat", kind="nominal", labels=["cat", "dog"])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("No issues found. PASS", 1),
+        ("The answer has no errors. Verdict: PASS", 1),
+        ("I found no problems! **PASS**", 1),
+        ("It does not cite sources. FAIL", 0),
+        ("Any reason not to? None. PASS", 1),
+    ],
+)
+def test_a_negator_in_an_earlier_sentence_is_not_a_negation(text: str, expected: int) -> None:
+    assert parse_reply(text, kind="binary") == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Reviewed. This is not a pass",
+        "No issues found. Not a PASS",
+        "This is not... a PASS",
+        "This is not, e.g. PASS",
+        "This is not v1.0 PASS",
+        "This is not: PASS",
+        "No issues found, PASS",
+        "no issues found. pass",
+        "No. PASS",
+        "It isn't. PASS",
+    ],
+)
+def test_a_negator_in_the_verdict_sentence_is_still_an_error(text: str) -> None:
+    with pytest.raises(ReplyError, match="negat"):
+        parse_reply(text, kind="binary")
+
+
+def test_sentence_ends_for_pairwise_and_nominal() -> None:
+    assert parse_reply("There is no contest. A", kind="pairwise") == "A"
+    labels = ["Safe", "Not sure", "unsafe"]
+    assert parse_reply("No slurs found. Safe", kind="nominal", labels=labels) == "Safe"
+    assert parse_reply("No slurs found. Not sure", kind="nominal", labels=labels) == "Not sure"
+    for text, kind in [("Good. This is not A", "pairwise"), ("Hm. Never Safe", "nominal")]:
+        with pytest.raises(ReplyError, match="negat"):
+            parse_reply(text, kind=kind, labels=labels)
