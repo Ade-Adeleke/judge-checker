@@ -4,7 +4,7 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.3 is released.** Install it with `pip install judge-checker`, or
+> **Status: v0.4 is released.** Install it with `pip install judge-checker`, or
 > `pip install "judge-checker[llm]"` to run LLM judges. Validate a judge you have already run
 > against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
@@ -12,8 +12,9 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > judge's error rate from one command (`judge-checker estimate`). `judge-checker probe` checks
 > the judge for position, length and self-preference bias. Each run writes a judge card (JSON
 > and Markdown), and `judge-checker report` turns a saved card into a printable HTML page
-> (`pip install "judge-checker[html]"`). For agents, `judge-checker reliability` reports pass@k
-> and pass^k from repeated trials. See the
+> (`pip install "judge-checker[html]"`). Adapters read the judges you already run in Promptfoo,
+> Inspect, DeepEval and MLflow (`judge_checker.adapters`). For agents, `judge-checker reliability`
+> reports pass@k and pass^k from repeated trials. See the
 > [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start

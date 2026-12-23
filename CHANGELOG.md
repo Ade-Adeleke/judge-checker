@@ -6,34 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - Promptfoo adapter: `judge_checker.adapters.promptfoo.load_promptfoo()` reads a results export
   (JSON, JSONL or the web viewer's download) into items, the judge's own verdicts and the manual
   ratings, so you can check a Promptfoo judge against your ratings. Rows that errored, were not
   rated, or have no single judge verdict are listed by id. Written against Promptfoo 0.128.0; see
-  `docs/integrations/promptfoo.md`.
+  `docs/integrations/promptfoo.md`. Contributed by @davidcelekli.
 - Inspect adapter: `judge_checker.adapters.inspect.load_inspect()` reads an Inspect log (`.eval` or
   `.json`) into items, a model grader's own verdicts and the human grades added to the log. Each
   epoch is its own item, a verdict edited after the run is read as the judge gave it, and samples
   that errored, were not scored, were withdrawn or got partial credit are listed by id. Before
   Python 3.14, `.eval` logs need the `inspect` extra (`backports.zstd`). Written against Inspect
-  0.3.297; see `docs/integrations/inspect.md`.
-- DeepEval adapter: `judge_checker.adapters.deepeval.load_deepeval()` reads one metric's own verdicts
-  from a test run DeepEval saved as JSON, for single-turn and conversational test cases. The file
-  has no human verdicts, so you fill in the saved `labels.jsonl`. Test cases where the metric
-  errored, gave no pass or fail, did not run or appears more than once are listed by id. Written
-  against DeepEval 4.3.7; see `docs/integrations/deepeval.md`.
+  0.3.297; see `docs/integrations/inspect.md`. Contributed by @davidcelekli.
+- DeepEval adapter: `judge_checker.adapters.deepeval.load_deepeval()` reads one metric's own
+  verdicts from a test run DeepEval saved as JSON, for single-turn and conversational test cases.
+  The file has no human verdicts, so you fill in the saved `labels.jsonl`. Test cases where the
+  metric errored, gave no pass or fail, did not run or appears more than once are listed by id.
+  Written against DeepEval 4.3.7; see `docs/integrations/deepeval.md`. Contributed by @davidcelekli.
 - MLflow adapter: `judge_checker.adapters.mlflow.load_mlflow()` reads exported MLflow traces into
   items, a judge's own verdicts and the human feedback on the same traces, with a column for each
   reviewer. A verdict someone replaced is read as the judge gave it. Traces where the judge failed,
   gave no pass or fail, did not run or gave several results are listed by id. Written against MLflow
-  3.19.0; see `docs/integrations/mlflow.md`.
+  3.19.0; see `docs/integrations/mlflow.md`. Contributed by @davidcelekli.
 
 ### Fixed
 
-- `LLMJudge` no longer refuses a verdict as negated because of a word in the sentence before it,
-  as in "No issues found. PASS". A negator in the verdict's own sentence is still refused.
+- `LLMJudge` no longer refuses a verdict as negated because of a word in the sentence before it, as
+  in "No issues found. PASS". A negator in the verdict's own sentence is still refused. Contributed
+  by @davidcelekli.
 
 ## [0.3.0] - 2026-12-22
 
