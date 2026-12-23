@@ -34,7 +34,7 @@ dependencies = [
 [project.optional-dependencies]
 llm = ["litellm", "pyyaml"]
 html = ["jinja2", "markdown-it-py"]
-inspect = []
+inspect = ["backports.zstd; python_version < '3.14'"]
 deepeval = []
 promptfoo = []
 mlflow = []

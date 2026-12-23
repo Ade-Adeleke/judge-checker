@@ -13,9 +13,9 @@ from typing import Any
 
 import numpy as np
 
+from judge_checker.adapters._save import save_for_validate
 from judge_checker.errors import InputError
 from judge_checker.io import read_records
-from judge_checker.judges.runner import save_verdicts
 from judge_checker.models import Item, LabelSet, Verdict
 
 __all__ = ["PromptfooResults", "load_promptfoo"]
@@ -89,16 +89,7 @@ class PromptfooResults:
         >>> labels_path.read_text().strip()
         '{"id": "a", "human_label": 1}'
         """
-        out = Path(directory)
-        out.mkdir(parents=True, exist_ok=True)
-        labels_path, verdicts_path = out / "labels.jsonl", out / "verdicts.jsonl"
-        rows = [
-            {"id": item_id, "human_label": None if np.isnan(label) else int(label)}
-            for item_id, label in zip(self.labels.ids, self.labels.matrix[:, 0], strict=True)
-        ]
-        labels_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        save_verdicts(self.verdicts, verdicts_path)
-        return labels_path, verdicts_path
+        return save_for_validate(self.labels, self.verdicts, directory)
 
 
 def load_promptfoo(

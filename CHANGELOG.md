@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
   ratings, so you can check a Promptfoo judge against your ratings. Rows that errored, were not
   rated, or have no single judge verdict are listed by id. Written against Promptfoo 0.128.0; see
   `docs/integrations/promptfoo.md`.
+- Inspect adapter: `judge_checker.adapters.inspect.load_inspect()` reads an Inspect log (`.eval` or
+  `.json`) into items, a model grader's own verdicts and the human grades added to the log. Each
+  epoch is its own item, a verdict edited after the run is read as the judge gave it, and samples
+  that errored, were not scored, were withdrawn or got partial credit are listed by id. Before
+  Python 3.14, `.eval` logs need the `inspect` extra (`backports.zstd`). Written against Inspect
+  0.3.297; see `docs/integrations/inspect.md`.
 
 ### Fixed
 
