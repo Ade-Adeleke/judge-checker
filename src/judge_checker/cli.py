@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Collection
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -29,7 +30,8 @@ app = typer.Typer(
     help="Check whether an LLM judge can be trusted.",
 )
 
-_FORMATS = {"json": "card.json", "md": "card.md"}
+_FORMATS = {"json": "card.json", "md": "card.md", "badge": "badge.json"}
+_RELIABILITY_FORMATS = ("json", "md")
 
 
 def _show_version(value: bool) -> None:
@@ -58,18 +60,19 @@ def _fail(message: str) -> NoReturn:
     raise typer.Exit(2)
 
 
-def _parse_formats(text: str) -> list[str]:
+def _parse_formats(text: str, allowed: Collection[str] = tuple(_FORMATS)) -> list[str]:
+    use = f"use {', '.join(allowed)} or a comma list such as json,md"
     formats: list[str] = []
     for part in text.split(","):
         name = part.strip().lower()
         if not name:
             continue
-        if name not in _FORMATS:
-            _fail(f"unknown --format {name!r}; use json, md or json,md")
+        if name not in allowed:
+            _fail(f"unknown --format {name!r}; {use}")
         if name not in formats:
             formats.append(name)
     if not formats:
-        _fail("--format is empty; use json, md or json,md")
+        _fail(f"--format is empty; {use}")
     return formats
 
 
@@ -120,9 +123,9 @@ def validate_command(
         Path | None, typer.Option("--verdicts", help="Judge verdicts (.jsonl or .csv).")
     ] = None,
     out: Annotated[
-        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+        Path | None, typer.Option("--out", help="Directory for the files --format names.")
     ] = None,
-    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md, badge.")] = "md",
     seed: Annotated[int, typer.Option("--seed", help="Seed for the bootstrap.")] = 0,
     ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
     bootstrap: Annotated[
@@ -225,7 +228,7 @@ def validate_command(
         _fail(f"unknown --combine {combine!r}; use majority or unanimous")
     declared_levels = None if levels is None else _parse_levels(levels, scale)
     if out is None and len(formats) > 1:
-        _fail("several formats need --out DIR; or choose one with --format json|md")
+        _fail("several formats need --out DIR; or choose one with --format json|md|badge")
     try:
         card = validate(
             labels,
@@ -251,6 +254,8 @@ def validate_command(
 
 def _write(card: JudgeCard | ReliabilityCard, out: Path | None, formats: list[str]) -> None:
     rendered = {"json": card.to_json, "md": card.to_markdown}
+    if isinstance(card, JudgeCard):
+        rendered["badge"] = card.to_badge
     if out is None:
         typer.echo(rendered[formats[0]](), nl=False)
         return
@@ -313,7 +318,7 @@ def _live(
     if combine not in ("majority", "unanimous"):
         _fail(f"unknown --combine {combine!r}; use majority or unanimous")
     if out is None and len(formats) > 1:
-        _fail("several formats need --out DIR; or choose one with --format json|md")
+        _fail("several formats need --out DIR; or choose one with --format json|md|badge")
     if no_cache and cache_dir is not None:
         _fail("give --no-cache or --cache-dir, not both")
     if runs < 1:
@@ -383,9 +388,9 @@ def estimate_command(
     ] = None,
     runs: Annotated[int, typer.Option("--runs", help="Runs per labelled item.")] = 1,
     out: Annotated[
-        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+        Path | None, typer.Option("--out", help="Directory for the files --format names.")
     ] = None,
-    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md, badge.")] = "md",
     seed: Annotated[int, typer.Option("--seed", help="Seed for the bootstrap.")] = 0,
     ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
     bootstrap: Annotated[
@@ -474,9 +479,9 @@ def probe_command(
         int, typer.Option("--runs", help="Runs per labelled item (2 or more: noise floor).")
     ] = 1,
     out: Annotated[
-        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+        Path | None, typer.Option("--out", help="Directory for the files --format names.")
     ] = None,
-    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md, badge.")] = "md",
     seed: Annotated[int, typer.Option("--seed", help="Seed for padding and bootstraps.")] = 0,
     ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
     bootstrap: Annotated[
@@ -518,7 +523,7 @@ def probe_command(
     """
     formats = _parse_formats(fmt)
     if out is None and len(formats) > 1:
-        _fail("several formats need --out DIR; or choose one with --format json|md")
+        _fail("several formats need --out DIR; or choose one with --format json|md|badge")
     if scale is not None and scale not in _SCALES:
         _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
     if no_cache and cache_dir is not None:
@@ -598,7 +603,7 @@ def reliability_command(
     >>> CliRunner().invoke(app, ["reliability", "--help"]).exit_code
     0
     """
-    formats = _parse_formats(fmt)
+    formats = _parse_formats(fmt, _RELIABILITY_FORMATS)
     if out is None and len(formats) > 1:
         _fail("several formats need --out DIR; or choose one with --format json|md")
     try:
@@ -639,7 +644,7 @@ def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
 @app.command("report")
 def report_command(
     card: Annotated[Path, typer.Argument(help="Saved judge or reliability card JSON.")],
-    fmt: Annotated[str, typer.Option("--format", help="md or html.")] = "md",
+    fmt: Annotated[str, typer.Option("--format", help="md, html or badge.")] = "md",
 ) -> None:
     """Print a saved card without rerunning the evaluation.
 
@@ -649,11 +654,15 @@ def report_command(
     >>> CliRunner().invoke(app, ["report", "--help"]).exit_code
     0
     """
-    if fmt not in ("md", "html"):
-        _fail("choose --format md or --format html")
+    if fmt not in ("md", "html", "badge"):
+        _fail("choose --format md, --format html or --format badge")
     try:
         saved = _read_card(card)
-        if fmt == "html":
+        if fmt == "badge":
+            if not isinstance(saved, JudgeCard):
+                raise InputError(f"{card}: a badge needs a judge card, not a reliability card")
+            typer.echo(saved.to_badge(), nl=False)
+        elif fmt == "html":
             typer.echo(saved.to_html(), nl=False)
         else:
             typer.echo(saved.to_markdown(), nl=False)

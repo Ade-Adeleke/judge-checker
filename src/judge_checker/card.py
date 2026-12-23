@@ -155,3 +155,18 @@ class JudgeCard(BaseModel):
         from judge_checker.report.html import _render_html
 
         return _render_html(self)
+
+    def to_badge(self) -> str:
+        """Render the card as the JSON for a shields.io endpoint badge.
+
+        Examples
+        --------
+        >>> import json
+        >>> from judge_checker import validate
+        >>> card = validate("examples/labels.jsonl", "examples/verdicts.jsonl")
+        >>> json.loads(card.to_badge())["message"]
+        '0.68 [0.58, 0.78]'
+        """
+        from judge_checker.report.badge import render_badge
+
+        return render_badge(self)

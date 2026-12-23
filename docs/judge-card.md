@@ -128,6 +128,43 @@ Each entry of `probes` describes one probe (see `docs/methods.md` for the method
 | `skipped` | Why the probe did not run, or `null`. |
 | `warnings` | Notes such as items left out (with a separate note for model names that have no readable family) or small groups. The Markdown card shows them for skipped probes too. |
 
+## Badge
+
+`--format badge` (on `validate`, `estimate`, `probe` and `report`) and `card.to_badge()` turn a
+judge card into JSON for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge).
+
+- **Number:** the kappa that `--fail-under-kappa` gates, with its interval: `judge weighted kappa`
+  for ordinal cards, `judge kappa` (Cohen's) otherwise. The confidence level is added when it is
+  not 95%.
+- **Colour:** the first row that applies.
+
+| Card | Colour | Message |
+|---|---|---|
+| Any gate failed, including flip-rate and bias gates | red | ends with `gate failed` |
+| Kappa is undefined | grey | `undefined` |
+| Kappa has no interval (for example, one side used a single class) | grey | `0.00, no interval` |
+| The judge agreed on every item | grey | `1.00 [1.00, 1.00], all 12 agree` |
+| Lower end of the interval at least 0.8 | bright green | `0.90 [0.84, 0.96]` |
+| at least 0.6 | green | |
+| at least 0.4 | yellow | |
+| at least 0.2 | orange | |
+| below 0.2 | red | |
+
+The cut points are those of Landis & Koch (1977), who called them arbitrary; a value exactly on
+one reaches it, as for the gates. They are a convention, not proof that a judge is good enough
+for your use; for that, set a gate. Passing a gate does not improve the colour. Perfect
+agreement is grey because its interval has no width even for two items, so it says nothing about
+how sure the number is.
+
+Numbers have two decimals. A number just below a cut point, the gate's threshold or 1 is rounded
+down, so 0.7996 shows as `0.79` and never as `0.80`.
+
+`isError` is `true` when a gate failed or kappa is undefined. shields.io then ignores a colour or
+message set in the badge's address.
+
+The badge leaves out the card's warnings, the item count, the human agreement and the probe
+results. Link it to the card. A reliability card has no badge (exit code 2).
+
 ## Agent reliability cards
 
 `judge-checker reliability` and `judge_checker.check_reliability()` produce a separate

@@ -257,3 +257,12 @@ def test_planned_calls_line_separates_cached_and_retries(tmp_path: Path, fake: F
     again = estimate(tmp_path)
     assert "labelled items: 300 verdicts needed, 300 cached, 0 to fetch" in again.stderr
     assert "at most 0 calls" in again.stderr
+
+
+def test_estimate_badge_matches_the_saved_card(tmp_path: Path, fake: Fake) -> None:
+    out = tmp_path / "out"
+    result = estimate(tmp_path, "--out", str(out), "--format", "json,badge")
+    assert result.exit_code == 0, result.output
+    saved = runner.invoke(app, ["report", str(out / "card.json"), "--format", "badge"])
+    assert saved.stdout == (out / "badge.json").read_text()
+    assert json.loads(saved.stdout)["label"] == "judge kappa"
