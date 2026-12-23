@@ -627,6 +627,10 @@ grades a person added to the log. See [docs/integrations/inspect.md](docs/integr
 verdicts from a saved test run. DeepEval stores no human verdicts there, so you fill in the labels
 file it saves. See [docs/integrations/deepeval.md](docs/integrations/deepeval.md).
 
+**From MLflow:** `load_mlflow("traces.jsonl", judge="correctness")` reads a judge's verdicts and the
+human feedback on the same traces, from one or several reviewers. See
+[docs/integrations/mlflow.md](docs/integrations/mlflow.md).
+
 ## Performance
 
 End to end (loading the files included), `validate` on 100,000 items takes about 3 to 4 seconds
@@ -635,10 +639,10 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-Next is v0.4: an adapter that reads results from MLflow, so you can check the judges you already run
-there ([Promptfoo](docs/integrations/promptfoo.md), [Inspect](docs/integrations/inspect.md) and
-[DeepEval](docs/integrations/deepeval.md) work already).
-Then a README badge and a GitHub Action example (v0.5), and a stable API with a docs site
+v0.4 is complete: adapters read results from [Promptfoo](docs/integrations/promptfoo.md),
+[Inspect](docs/integrations/inspect.md), [DeepEval](docs/integrations/deepeval.md) and
+[MLflow](docs/integrations/mlflow.md), so you can check the judges you already run there.
+Next is a README badge and a GitHub Action example (v0.5), and a stable API with a docs site
 (v1.0). The [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks
 every item and its milestone. Ideas and requests are welcome as new issues.
 
