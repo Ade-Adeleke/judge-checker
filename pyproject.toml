@@ -103,6 +103,7 @@ module = ["scipy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+filterwarnings = ["error::ResourceWarning"]
 testpaths = ["tests", "src"]
 addopts = "--doctest-modules --cov=judge_checker --cov-report=term-missing"
 

@@ -182,12 +182,12 @@ def longer_judge(calls: list[str] | None = None) -> CallableJudge:
 
 
 def test_a_probe_perturbs_the_same_alone_or_with_others() -> None:
-    cache = VerdictCache(":memory:")
-    together = probe(PAIRWISE, longer_judge(), probes=["position", "length"], cache=cache)
-    calls: list[str] = []
-    alone = probe(PAIRWISE, longer_judge(calls), probes=["length"], cache=cache)
-    assert (together.probes or [])[1] == (alone.probes or [])[0]
-    assert calls == []  # every length verdict came from the cache
+    with VerdictCache(":memory:") as cache:
+        together = probe(PAIRWISE, longer_judge(), probes=["position", "length"], cache=cache)
+        calls: list[str] = []
+        alone = probe(PAIRWISE, longer_judge(calls), probes=["length"], cache=cache)
+        assert (together.probes or [])[1] == (alone.probes or [])[0]
+        assert calls == []  # every length verdict came from the cache
 
 
 def test_negative_seed_before_any_call() -> None:

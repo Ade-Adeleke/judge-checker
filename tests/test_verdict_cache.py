@@ -96,9 +96,8 @@ def test_put_get_round_trip_and_len(tmp_path: Path) -> None:
 
 def test_entries_survive_reopening(tmp_path: Path) -> None:
     path = tmp_path / "c.sqlite"
-    cache = VerdictCache(path)
-    cache.put("k", verdict())
-    cache.close()
+    with VerdictCache(path) as cache:
+        cache.put("k", verdict())
     cache.close()  # closing twice is harmless
     with VerdictCache(path) as again:
         assert again.get("k") == verdict()
@@ -107,31 +106,28 @@ def test_entries_survive_reopening(tmp_path: Path) -> None:
 
 def test_creates_parent_folders(tmp_path: Path) -> None:
     path = tmp_path / "a" / "b" / "c.sqlite"
-    VerdictCache(path).close()
-    assert path.is_file()
+    with VerdictCache(path):
+        assert path.is_file()
 
 
 def test_crash_loses_at_most_the_last_batch(tmp_path: Path) -> None:
     path = tmp_path / "c.sqlite"
-    first = VerdictCache(path)
-    for i in range(1200):
-        first.put(f"k{i}", verdict(i))
-    second = VerdictCache(path)
-    assert len(second) >= 1000
-    second.close()
-    first.close()
+    with VerdictCache(path) as first:
+        for i in range(1200):
+            first.put(f"k{i}", verdict(i))
+        with VerdictCache(path) as second:
+            assert len(second) >= 1000
     with VerdictCache(path) as final:
         assert len(final) == 1200
 
 
 def test_flush_makes_entries_visible(tmp_path: Path) -> None:
     path = tmp_path / "c.sqlite"
-    first = VerdictCache(path)
-    first.put("k", verdict())
-    first.flush()
-    with VerdictCache(path) as other:
-        assert other.get("k") == verdict()
-    first.close()
+    with VerdictCache(path) as first:
+        first.put("k", verdict())
+        first.flush()
+        with VerdictCache(path) as other:
+            assert other.get("k") == verdict()
 
 
 def test_unusable_paths_raise_a_clear_error(tmp_path: Path) -> None:

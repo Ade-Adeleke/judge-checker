@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
   0.68 [0.58, 0.78]`. The colour follows the lower end of the interval, and a failed gate makes
   it red. See `docs/judge-card.md`.
 
+### Fixed
+
+- Close custom verdict caches even when input validation or call planning fails.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
