@@ -12,7 +12,6 @@ All notable changes to this project are documented here. The format follows
   `card.to_badge()`) gives the JSON for a shields.io endpoint badge, such as `judge kappa
   0.68 [0.58, 0.78]`. The colour follows the lower end of the interval, and a failed gate makes
   it red. See `docs/judge-card.md`.
-
 - `labels_needed()` reports additional unlabelled test items with calibration fixed and
   identifies a test-set variance bottleneck. Judge cards show both budgets.
 

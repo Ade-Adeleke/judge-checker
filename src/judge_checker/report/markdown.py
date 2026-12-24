@@ -130,7 +130,7 @@ def _corrected_lines(card: JudgeCard, level: str) -> list[str]:
                 "reached with more labels alone."
             )
         if b.extra_test is None:
-            lines.append("- Test-set budget: No finite test-item estimate with calibration fixed.")
+            lines.append("- Test-set budget: no finite test-item estimate with calibration fixed.")
         else:
             lines.append(
                 f"- Test-set budget: {b.extra_test} more unlabelled test items would bring "

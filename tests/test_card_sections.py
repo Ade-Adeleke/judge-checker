@@ -82,7 +82,7 @@ def test_markdown_shows_both_budgets() -> None:
 def test_markdown_shows_unattainable_test_budget() -> None:
     card = full_card()
     card.label_budget = label_budget(0.5, 5000, 0.9, 100, 0.9, 100, 0.05)
-    assert "No finite test-item estimate" in card.to_markdown()
+    assert "no finite test-item estimate" in card.to_markdown()
     assert json.loads(card.to_json())["label_budget"]["extra_test"] is None
 
 

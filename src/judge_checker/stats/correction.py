@@ -393,9 +393,17 @@ def label_budget(
             )
 
     def finish(extra_pass: int, extra_fail: int, attainable: bool, note: str = "") -> LabelBudget:
-        return _budget(
-            h, extra_pass, extra_fail, attainable, f"{note} {test_note}".strip(), extra_test
-        )
+        if t <= 0 and extra_test is None:
+            combined_note = (
+                "The test set alone exhausts the target variance budget. "
+                "Reaching the target requires both more calibration labels and more test "
+                "items, or choosing a wider target."
+            )
+        else:
+            combined_note = " ".join(
+                part[0].upper() + part[1:].rstrip(".") + "." for part in (note, test_note) if part
+            )
+        return _budget(h, extra_pass, extra_fail, attainable, combined_note, extra_test)
 
     if t <= 0:
         return finish(

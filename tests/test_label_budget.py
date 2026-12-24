@@ -146,3 +146,11 @@ def test_budget_neither_strategy_alone_can_reach_target() -> None:
     b = label_budget(0.5, 400, 0.9, 100, 0.9, 100, 0.05)
     assert b.attainable is False
     assert b.extra_test is None
+
+
+def test_budget_note_when_both_sources_limit_target() -> None:
+    b = label_budget(0.5, 100, 0.8, 30, 0.8, 30, 0.03)
+    assert b.attainable is False
+    assert b.extra_test is None
+    assert "both more calibration labels and more test items" in b.note
+    assert "wider target" in b.note
