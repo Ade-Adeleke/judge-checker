@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   verdicts, fails the run when a gate fails, and still uploads the card and updates the README
   badge. The badge is kept on its own branch and is never updated from a pull request.
   Contributed by @davidcelekli.
+- `labels_needed()` reports additional unlabelled test items with calibration fixed and
+  identifies a test-set variance bottleneck. Judge cards show both budgets.
 
 ### Fixed
 

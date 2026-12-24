@@ -79,6 +79,12 @@ needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
 - With no separate test set there is nothing to correct and no budget; `attainable` is false
   and the note says to give a separate test set.
 
+`extra_test` estimates how many additional unlabelled test items reach the target with
+calibration labels held fixed, using the adjusted Wald half-width (Eq. 8). It is zero if
+the target is already met, and `None` if no finite estimate is available. The `attainable`
+flag still refers only to adding calibration labels. When test-set noise uses more than
+half of the target variance budget (Eq. 15), the note identifies this bottleneck.
+
 ## Consistency
 
 `check_consistency` takes the verdicts from running one judge `k` times on every item.

@@ -237,6 +237,9 @@ class LabelBudget(BaseModel):
     the additional human-fail items. ``attainable`` is false when more calibration labels
     cannot reach the target (see ``note``).
 
+    ``extra_test`` is the estimated number of additional unlabelled test items needed with
+    calibration held fixed, or ``None`` when no finite estimate is available.
+
     Examples
     --------
     >>> LabelBudget(target_half_width=0.05, extra_pass=1, extra_fail=2, extra_total=3,
@@ -250,13 +253,19 @@ class LabelBudget(BaseModel):
     extra_total: int
     attainable: bool
     note: str
+    extra_test: int | None = None
 
 
 _MAX_BUDGET_STEPS = 20000
 
 
 def _budget(
-    target: float, extra_pass: int, extra_fail: int, attainable: bool, note: str
+    target: float,
+    extra_pass: int,
+    extra_fail: int,
+    attainable: bool,
+    note: str,
+    extra_test: int | None = None,
 ) -> LabelBudget:
     return LabelBudget(
         target_half_width=target,
@@ -265,7 +274,50 @@ def _budget(
         extra_total=extra_pass + extra_fail,
         attainable=attainable,
         note=note,
+        extra_test=extra_test,
     )
+
+
+def _extra_test_items(
+    p: float, n: int, q0: float, m0: int, q1: float, m1: int, h: float, level: float
+) -> int | None:
+    """Estimate extra test items using Eq. 8 with calibration held fixed.
+
+    Hold the estimated pass rate and calibration rates constant. Check the limiting
+    calibration variance, then search for a sample size whose adjusted half-width meets h.
+    """
+    parts = _eq8_parts(p, n, q0, m0, q1, m1, level)
+    if parts is None:
+        return None
+    if parts[1] <= h:
+        return 0
+
+    z = float(norm.ppf(1 - (1 - level) / 2))
+    q0_t = (m0 * q0 + 1) / (m0 + 2)
+    q1_t = (m1 * q1 + 1) / (m1 + 2)
+    j = q0_t + q1_t - 1
+    theta = (p + q0_t - 1) / j
+    calibration = (1 - theta) ** 2 * q0_t * (1 - q0_t) / (m0 + 2) + theta**2 * q1_t * (1 - q1_t) / (
+        m1 + 2
+    )
+    if z * math.sqrt(calibration) / j >= h:
+        return None
+
+    low, high = n, 2 * n
+    while True:
+        parts = _eq8_parts(p, high, q0, m0, q1, m1, level)
+        if parts is not None and parts[1] <= h:
+            break
+        low, high = high, 2 * high
+
+    while high - low > 1:
+        mid = (low + high) // 2
+        parts = _eq8_parts(p, mid, q0, m0, q1, m1, level)
+        if parts is not None and parts[1] <= h:
+            high = mid
+        else:
+            low = mid
+    return high - n
 
 
 def label_budget(
@@ -319,10 +371,42 @@ def label_budget(
     a = (1 - theta) ** 2 * q0 * (1 - q0)
     b = theta**2 * q1 * (1 - q1)
     z = float(norm.ppf(1 - (1 - level) / 2))
-    t = (h * j / z) ** 2 - p * (1 - p) / n
+    target_variance = (h * j / z) ** 2
+    test_variance = p * (1 - p) / n
+    t = target_variance - test_variance
+    extra_test = _extra_test_items(p, n, q0, m0, q1, m1, h, level)
+    test_note = ""
+    if test_variance > target_variance / 2:
+        if extra_test is None:
+            test_note = (
+                "The test set uses more than half the target variance, but more test items "
+                "alone cannot reach the target with the current calibration labels."
+            )
+        elif extra_test == 0:
+            test_note = (
+                "The test set uses more than half the target variance, but the target is met."
+            )
+        else:
+            test_note = (
+                f"The test set limits this interval: adding {extra_test} unlabelled test items "
+                "would reach the target with the existing calibration labels."
+            )
+
+    def finish(extra_pass: int, extra_fail: int, attainable: bool, note: str = "") -> LabelBudget:
+        if t <= 0 and extra_test is None:
+            combined_note = (
+                "The test set alone exhausts the target variance budget. "
+                "Reaching the target requires both more calibration labels and more test "
+                "items, or choosing a wider target."
+            )
+        else:
+            combined_note = " ".join(
+                part[0].upper() + part[1:].rstrip(".") + "." for part in (note, test_note) if part
+            )
+        return _budget(h, extra_pass, extra_fail, attainable, combined_note, extra_test)
+
     if t <= 0:
-        return _budget(
-            h,
+        return finish(
             0,
             0,
             False,
@@ -348,14 +432,13 @@ def label_budget(
     for _ in range(_MAX_BUDGET_STEPS):
         parts = _eq8_parts(p, n, q0, m0 + extra0, q1, m1 + extra1, level)
         if parts is not None and parts[1] <= h:
-            return _budget(h, extra1, extra0, True, "")
+            return finish(extra1, extra0, True, "")
         add_to_fail = m0 + extra0 <= m1 + extra1 if parts is None else parts[2] >= parts[3]
         if add_to_fail:
             extra0 += 1
         else:
             extra1 += 1
-    return _budget(
-        h,
+    return finish(
         0,
         0,
         False,

@@ -36,7 +36,7 @@ successfully. Run `validate` to enforce gates in CI.
 | `human_agreement` | Present only when the labels file has several annotators (left out of the JSON otherwise); see below. |
 | `gates` | One entry per CI gate: `name`, `threshold`, `value`, `passed`. Empty without gate flags. `--fail-over-flip-rate R` adds `flip_rate <= R`. |
 | `corrected_pass_rate` | Present only from `estimate` with `--test`: the corrected pass rate, raw pass rate, sensitivity, specificity, Youden's J, `reliable`, `clipped` and warnings (see `docs/methods.md`). |
-| `label_budget` | With `corrected_pass_rate`: `extra_pass`, `extra_fail` and `extra_total` labels to reach `target_half_width` (`--target-half-width`, default 0.05), `attainable` and a `note`. |
+| `label_budget` | With `corrected_pass_rate`: `extra_pass`, `extra_fail` and `extra_total` labels to reach `target_half_width` (`--target-half-width`, default 0.05), `attainable` for calibration labels alone, `extra_test` for additional unlabelled test items (`null` if no finite estimate), and a `note`. |
 | `consistency` | Present only with `--runs` of 2 or more: `flip_rate` and `fleiss_kappa` across runs, `runs`, `n_items`, `n_incomplete`, `flipped_ids` (first 10) and warnings. |
 | `judge_settings` | Present only for an LLM judge: `model`, `temperature`, `seed`. |
 | `probes` | Present only from `probe` (`judge-checker probe`): one entry per bias probe; see below. `--fail-over-bias X` adds a gate `<probe> \|<metric>\| <= X` for each probe that ran. |

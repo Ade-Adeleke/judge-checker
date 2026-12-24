@@ -127,8 +127,17 @@ def _corrected_lines(card: JudgeCard, level: str) -> list[str]:
         else:
             lines.append(
                 f"- Label budget: a half-width of {_number(b.target_half_width)} cannot be "
-                f"reached with more labels alone. {_text(b.note)}"
+                "reached with more labels alone."
             )
+        if b.extra_test is None:
+            lines.append("- Test-set budget: no finite test-item estimate with calibration fixed.")
+        else:
+            lines.append(
+                f"- Test-set budget: {b.extra_test} more unlabelled test items would bring "
+                f"the half-width to {_number(b.target_half_width)} with calibration fixed"
+            )
+        if b.note:
+            lines.append(f"- {_text(b.note)}")
     lines += [f"- {_text(w)}" for w in c.warnings]
     return lines
 
