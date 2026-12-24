@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   `card.to_badge()`) gives the JSON for a shields.io endpoint badge, such as `judge kappa
   0.68 [0.58, 0.78]`. The colour follows the lower end of the interval, and a failed gate makes
   it red. See `docs/judge-card.md`.
+- Example GitHub Actions workflow, `examples/github-action.yml`: validates a judge from saved
+  verdicts, fails the run when a gate fails, and still uploads the card and updates the README
+  badge. The badge is kept on its own branch and is never updated from a pull request.
+  Contributed by @davidcelekli.
 
 ## [0.4.0] - 2026-12-23
 
