@@ -1,0 +1,96 @@
+# Check a judge in CI. Copy to .github/workflows/judge.yml and change the two .jsonl paths and
+# the threshold. It reads verdicts already in your repository, so it needs no API key.
+#
+# A failed gate (exit code 1) fails the run, but the card is still uploaded and the badge still
+# turns red. Bad input (exit code 2) fails the run and leaves the last badge as it was.
+#
+# The badge and card go to a separate branch, judge-badge, made on the first push to your default
+# branch. That works when the default branch is protected and starts no further runs. Everyone who
+# can read the repository can read that card. For the README of a public repository:
+#
+#   [![judge kappa](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOWNER%2FREPO%2Fjudge-badge%2Fbadge.json)](https://github.com/OWNER/REPO/blob/judge-badge/card.md)
+
+name: Judge
+
+on:
+  push:
+    branches: [main]  # your default branch
+  pull_request:
+
+permissions:
+  contents: read
+
+# One run at a time per branch, so an older run cannot overwrite a newer badge.
+concurrency:
+  group: judge-${{ github.ref }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      card: ${{ steps.card.outputs.artifact-id }}  # empty when there is no card
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      # --format badge is newer than 0.4.0, so this installs a commit that has it. From the next
+      # release on, use "judge-checker==VERSION" instead.
+      - run: uv tool install "judge-checker @ git+https://github.com/Ade-Adeleke/judge-checker@9eb87c01dbf1ec09551344645a59047bfae96945"
+      - name: Validate the judge
+        run: >
+          judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
+          --out "$RUNNER_TEMP/judge-card" --format json,md,badge --fail-under-kappa 0.6
+      - uses: actions/upload-artifact@v7
+        id: card
+        if: ${{ !cancelled() }}  # also after a failed gate
+        with:
+          name: judge-card
+          path: ${{ runner.temp }}/judge-card
+          if-no-files-found: ignore
+
+  # Only this job can write to the repository, and it never runs for a pull request.
+  badge:
+    needs: validate
+    if: >-
+      ${{ !cancelled() && needs.validate.outputs.card && github.event_name == 'push'
+      && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: judge-card
+          path: ${{ runner.temp }}/judge-card
+      - name: Update the judge-badge branch
+        run: |
+          if git fetch --depth 1 origin judge-badge; then
+            git switch -C judge-badge FETCH_HEAD
+          else
+            git switch --orphan judge-badge
+          fi
+          cp "$RUNNER_TEMP/judge-card/badge.json" "$RUNNER_TEMP/judge-card/card.md" .
+          git add --force badge.json card.md
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --message "Update the judge badge"
+          git push origin judge-badge
+
+# To run a live judge instead of reading saved verdicts:
+# 1. Install the llm extra: "judge-checker[llm] @ git+https://...".
+# 2. Replace --verdicts verdicts.jsonl with --judge judge.yaml --max-calls 500 (your spending cap).
+# 3. Add the key as a repository secret and pass it to the "Validate the judge" step only:
+#      env:
+#        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+# 4. Pull requests from forks get no secrets, so skip them by adding this to the validate job:
+#      if: ${{ !github.event.pull_request.head.repo.fork }}
+#    Do not switch to pull_request_target to get around that: it would hand your key to code from
+#    the fork.
