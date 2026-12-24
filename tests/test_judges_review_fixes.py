@@ -26,12 +26,10 @@ ITEMS = [Item(id=n, output=n) for n in "abc"]
 
 def test_second_connection_can_write_while_first_is_open(tmp_path: Path) -> None:
     path = tmp_path / "c.sqlite"
-    first, second = VerdictCache(path), VerdictCache(path)
-    first.put("k1", Verdict(item_id="a", label=1, judge_id="j"))  # no flush
-    second.put("k2", Verdict(item_id="b", label=0, judge_id="j"))
-    assert second.get("k1") is not None and first.get("k2") is not None
-    first.close()
-    second.close()
+    with VerdictCache(path) as first, VerdictCache(path) as second:
+        first.put("k1", Verdict(item_id="a", label=1, judge_id="j"))  # no flush
+        second.put("k2", Verdict(item_id="b", label=0, judge_id="j"))
+        assert second.get("k1") is not None and first.get("k2") is not None
 
 
 def test_unwritable_cache_warns_and_continues_with_the_default_cache(

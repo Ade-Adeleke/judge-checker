@@ -224,6 +224,10 @@ Same inputs and seed give byte-identical cards.
     --out judge-card --format json,md --fail-under-kappa 0.6
 ```
 
+[examples/github-action.yml](examples/github-action.yml) is a complete GitHub Actions workflow to
+copy: it fails the run when the gate fails, uploads the card either way and keeps a README badge
+up to date. It reads saved verdicts, so it needs no API key, and it says how to run a live judge.
+
 ### README badge
 
 `--format badge` writes `badge.json`, which [shields.io](https://shields.io/badges/endpoint-badge)
@@ -248,7 +252,8 @@ judge-checker validate --labels examples/labels.jsonl --verdicts examples/verdic
    `judge-checker report judge-card/card.json --format badge > badge.json`.
 2. **Host it** at a public `https` address, for example by committing it to a public repository
    and using its `raw.githubusercontent.com` address, or with GitHub Pages. shields.io refuses
-   `github.com` addresses and cannot read private repositories.
+   `github.com` addresses and cannot read private repositories. The
+   [example workflow](examples/github-action.yml) does this for you on a separate branch.
 3. **Show it**, linked to the full card:
 
 ```markdown
