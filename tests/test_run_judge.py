@@ -55,38 +55,35 @@ def test_verdict_order_and_counts(tmp_path: Path) -> None:
 
 
 def test_second_run_is_served_from_the_cache(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    judge = Counting()
-    first = run_judge(judge, ITEMS, runs=2, cache=cache)
-    judge.calls.clear()
-    second = run_judge(judge, ITEMS, runs=2, cache=cache)
-    assert (second.n_cached, second.n_calls) == (6, 0)
-    assert judge.calls == []
-    assert second.verdicts == first.verdicts
-    cache.close()
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        judge = Counting()
+        first = run_judge(judge, ITEMS, runs=2, cache=cache)
+        judge.calls.clear()
+        second = run_judge(judge, ITEMS, runs=2, cache=cache)
+        assert (second.n_cached, second.n_calls) == (6, 0)
+        assert judge.calls == []
+        assert second.verdicts == first.verdicts
 
 
 def test_resume_after_a_failure(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    failing = Counting(fail_on={"c"})
-    with pytest.raises(JudgeError) as caught:
-        run_judge(failing, ITEMS, cache=cache)
-    message = str(caught.value)
-    assert "'c'" in message and "cache" in message
-    assert len(cache) == 2
-    healthy = Counting()
-    result = run_judge(healthy, ITEMS, cache=cache)
-    assert healthy.calls == [("c", 0)]
-    assert (result.n_cached, result.n_calls) == (2, 1)
-    cache.close()
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        failing = Counting(fail_on={"c"})
+        with pytest.raises(JudgeError) as caught:
+            run_judge(failing, ITEMS, cache=cache)
+        message = str(caught.value)
+        assert "'c'" in message and "cache" in message
+        assert len(cache) == 2
+        healthy = Counting()
+        result = run_judge(healthy, ITEMS, cache=cache)
+        assert healthy.calls == [("c", 0)]
+        assert (result.n_cached, result.n_calls) == (2, 1)
 
 
 def test_more_runs_reuse_the_earlier_ones(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    run_judge(Counting(), ITEMS, runs=1, cache=cache)
-    result = run_judge(Counting(), ITEMS, runs=3, cache=cache)
-    assert (result.n_cached, result.n_calls) == (3, 6)
-    cache.close()
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        run_judge(Counting(), ITEMS, runs=1, cache=cache)
+        result = run_judge(Counting(), ITEMS, runs=3, cache=cache)
+        assert (result.n_cached, result.n_calls) == (3, 6)
 
 
 def test_default_cache_is_used_and_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -104,13 +101,12 @@ def test_cache_none_never_touches_disk(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_unfingerprintable_judge_is_never_cached(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    judge = Counting(fingerprint=None)
-    with pytest.warns(UserWarning, match="not cached"):
-        run_judge(judge, ITEMS, cache=cache)
-        run_judge(judge, ITEMS, cache=cache)
-    assert len(judge.calls) == 6 and len(cache) == 0
-    cache.close()
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        judge = Counting(fingerprint=None)
+        with pytest.warns(UserWarning, match="not cached"):
+            run_judge(judge, ITEMS, cache=cache)
+            run_judge(judge, ITEMS, cache=cache)
+        assert len(judge.calls) == 6 and len(cache) == 0
 
 
 def test_broken_default_cache_warns_and_continues(
@@ -138,33 +134,33 @@ def test_bad_arguments() -> None:
 
 
 def test_a_bare_label_or_a_verdict_with_other_fields_is_fixed(tmp_path: Path) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
 
-    def odd(item: Item, sample: int) -> Any:
-        if item.id == "a":
-            return "pass"  # a bare label
-        return Verdict(item_id="elsewhere", label="fail", sample_index=9, judge_id="other", raw="r")
+        def odd(item: Item, sample: int) -> Any:
+            if item.id == "a":
+                return "pass"  # a bare label
+            return Verdict(
+                item_id="elsewhere", label="fail", sample_index=9, judge_id="other", raw="r"
+            )
 
-    result = run_judge(Counting(odd), ITEMS[:2], runs=2, cache=cache)
-    assert [(v.item_id, v.sample_index, v.judge_id, v.label) for v in result.verdicts] == [
-        ("a", 0, "j", 1),
-        ("a", 1, "j", 1),
-        ("b", 0, "j", 0),
-        ("b", 1, "j", 0),
-    ]
-    assert result.verdicts[2].raw == "r"
-    again = run_judge(Counting(odd), ITEMS[:2], runs=2, cache=cache)
-    assert again.verdicts == result.verdicts and again.n_cached == 4
-    cache.close()
+        result = run_judge(Counting(odd), ITEMS[:2], runs=2, cache=cache)
+        assert [(v.item_id, v.sample_index, v.judge_id, v.label) for v in result.verdicts] == [
+            ("a", 0, "j", 1),
+            ("a", 1, "j", 1),
+            ("b", 0, "j", 0),
+            ("b", 1, "j", 0),
+        ]
+        assert result.verdicts[2].raw == "r"
+        again = run_judge(Counting(odd), ITEMS[:2], runs=2, cache=cache)
+        assert again.verdicts == result.verdicts and again.n_cached == 4
 
 
 @pytest.mark.parametrize("bad", [None, "maybe", 7])
 def test_unusable_answers_are_errors_and_not_cached(tmp_path: Path, bad: object) -> None:
-    cache = VerdictCache(tmp_path / "c.sqlite")
-    with pytest.raises(JudgeError, match="'a'"):
-        run_judge(Counting(lambda item, sample: bad), ITEMS, cache=cache)
-    assert len(cache) == 0
-    cache.close()
+    with VerdictCache(tmp_path / "c.sqlite") as cache:
+        with pytest.raises(JudgeError, match="'a'"):
+            run_judge(Counting(lambda item, sample: bad), ITEMS, cache=cache)
+        assert len(cache) == 0
 
 
 @pytest.mark.parametrize(

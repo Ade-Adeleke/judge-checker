@@ -10,7 +10,9 @@ import pytest
 from typer.testing import CliRunner
 
 from judge_checker.cli import app
+from judge_checker.errors import InputError
 from judge_checker.judges import llm
+from judge_checker.judges.cache import VerdictCache
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 LABELS = str(EXAMPLES / "corrected_labels.jsonl")
@@ -132,6 +134,24 @@ def test_max_calls_exit_2_with_advice(tmp_path: Path, fake: Fake) -> None:
     assert again.exit_code == 0, again.output
     assert fake.calls == 300
     assert ", 5 cached," in again.stderr
+
+
+def test_estimate_closes_custom_cache_when_planning_fails(
+    tmp_path: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[VerdictCache] = []
+
+    def fail_plan(*args: object, cache: VerdictCache, **kwargs: object) -> None:
+        opened.append(cache)
+        raise ValueError("planning failed")
+
+    monkeypatch.setattr("judge_checker.cli.plan_calls", fail_plan)
+    result = estimate(tmp_path, "--cache-dir", str(tmp_path / "mine"))
+    assert result.exit_code == 2
+    assert "planning failed" in result.stderr
+    assert len(opened) == 1
+    with pytest.raises(InputError, match="closed"):
+        opened[0].get("missing")
 
 
 def test_no_cache_and_cache_dir(tmp_path: Path, fake: Fake) -> None:

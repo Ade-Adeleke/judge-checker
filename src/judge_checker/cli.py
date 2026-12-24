@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Literal, NoReturn
 
 import typer
 from pydantic import ValidationError
@@ -288,6 +289,19 @@ def _plan_line(judge: LLMJudge, what: str, total: int, cached: int) -> str:
     )
 
 
+@contextmanager
+def _cli_cache(
+    no_cache: bool, cache_dir: Path | None
+) -> Iterator[VerdictCache | None | Literal["default"]]:
+    if no_cache:
+        yield None
+    elif cache_dir is None:
+        yield "default"
+    else:
+        with VerdictCache(cache_dir / "verdicts.sqlite") as cache:
+            yield cache
+
+
 def _live(
     *,
     labels: Path,
@@ -323,49 +337,43 @@ def _live(
         _fail("give --no-cache or --cache-dir, not both")
     if runs < 1:
         _fail(f"--runs {runs} must be at least 1")
-    cache: VerdictCache | None | str = "default"
     try:
         judge = load_judge(judge_path)
-        if no_cache:
-            cache = None
-        elif cache_dir is not None:
-            cache = VerdictCache(cache_dir / "verdicts.sqlite")
-        if scale is not None and scale != judge.kind:
-            raise InputError(
-                f"the judge {judge.id!r} gives {judge.kind} labels but --scale is {scale}; "
-                f"use --scale {judge.kind} or change kind in {judge_path.name}"
-            )
-        items = load_labels(labels, kind=scale or judge.kind).items
-        test_items = load_items(test) if test is not None else []
-        before = judge.calls_made
-        for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
-            if these:
-                total, cached = plan_calls(judge, these, runs=n_runs, cache=cache)  # type: ignore[arg-type]
-                typer.echo(_plan_line(judge, f"{what} items", total, cached), err=True)
-        try:
-            card = estimate(
-                labels,
-                judge,
-                test,
-                runs=runs,
-                scale=scale,  # type: ignore[arg-type]
-                annotator=annotator,
-                combine=combine,  # type: ignore[arg-type]
-                min_labels=min_labels,
-                ci=ci,
-                bootstrap=bootstrap,
-                seed=seed,
-                min_youden=min_youden,
-                target_half_width=target_half_width,
-                max_calls=max_calls,
-                cache=cache,  # type: ignore[arg-type]
-                fail_under_kappa=fail_under_kappa,
-                fail_over_flip_rate=fail_over_flip_rate,
-            )
-        finally:
-            typer.echo(f"made {judge.calls_made - before} model calls", err=True)
-            if isinstance(cache, VerdictCache):
-                cache.close()
+        with _cli_cache(no_cache, cache_dir) as cache:
+            if scale is not None and scale != judge.kind:
+                raise InputError(
+                    f"the judge {judge.id!r} gives {judge.kind} labels but --scale is {scale}; "
+                    f"use --scale {judge.kind} or change kind in {judge_path.name}"
+                )
+            items = load_labels(labels, kind=scale or judge.kind).items
+            test_items = load_items(test) if test is not None else []
+            before = judge.calls_made
+            for what, these, n_runs in (("labelled", items, runs), ("test", test_items, 1)):
+                if these:
+                    total, cached = plan_calls(judge, these, runs=n_runs, cache=cache)
+                    typer.echo(_plan_line(judge, f"{what} items", total, cached), err=True)
+            try:
+                card = estimate(
+                    labels,
+                    judge,
+                    test,
+                    runs=runs,
+                    scale=scale,  # type: ignore[arg-type]
+                    annotator=annotator,
+                    combine=combine,  # type: ignore[arg-type]
+                    min_labels=min_labels,
+                    ci=ci,
+                    bootstrap=bootstrap,
+                    seed=seed,
+                    min_youden=min_youden,
+                    target_half_width=target_half_width,
+                    max_calls=max_calls,
+                    cache=cache,
+                    fail_under_kappa=fail_under_kappa,
+                    fail_over_flip_rate=fail_over_flip_rate,
+                )
+            finally:
+                typer.echo(f"made {judge.calls_made - before} model calls", err=True)
         _write(card, out, formats)
     except (InputError, JudgeError) as exc:
         _fail(str(exc))
@@ -531,7 +539,6 @@ def probe_command(
     names = None
     if probes is not None:
         names = [name.strip() for name in probes.split(",") if name.strip()]
-    cache: VerdictCache | None | str = "default"
     try:
         loaded = load_judge(judge)
         if scale is not None and scale != loaded.kind:
@@ -539,40 +546,35 @@ def probe_command(
                 f"the judge {loaded.id!r} gives {loaded.kind} labels but --scale is {scale}; "
                 f"use --scale {loaded.kind} or change kind in {judge.name}"
             )
-        if no_cache:
-            cache = None
-        elif cache_dir is not None:
-            cache = VerdictCache(cache_dir / "verdicts.sqlite")
-        before = loaded.calls_made
-        try:
-            card = probe(
-                labels,
-                loaded,
-                probes=names,
-                pad=pad,
-                generator_field=generator_field,
-                judge_family=judge_family,
-                runs=runs,
-                scale=scale,  # type: ignore[arg-type]
-                annotator=annotator,
-                combine=combine,  # type: ignore[arg-type]
-                min_labels=min_labels,
-                ci=ci,
-                bootstrap=bootstrap,
-                seed=seed,
-                max_calls=max_calls,
-                cache=cache,  # type: ignore[arg-type]
-                fail_under_kappa=fail_under_kappa,
-                fail_over_bias=fail_over_bias,
-                on_plan=lambda what, total, cached: typer.echo(
-                    _plan_line(loaded, what, total, cached), err=True
-                ),
-            )
-        finally:
-            if loaded.calls_made != before:
-                typer.echo(f"made {loaded.calls_made - before} model calls", err=True)
-            if isinstance(cache, VerdictCache):
-                cache.close()
+        with _cli_cache(no_cache, cache_dir) as cache:
+            before = loaded.calls_made
+            try:
+                card = probe(
+                    labels,
+                    loaded,
+                    probes=names,
+                    pad=pad,
+                    generator_field=generator_field,
+                    judge_family=judge_family,
+                    runs=runs,
+                    scale=scale,  # type: ignore[arg-type]
+                    annotator=annotator,
+                    combine=combine,  # type: ignore[arg-type]
+                    min_labels=min_labels,
+                    ci=ci,
+                    bootstrap=bootstrap,
+                    seed=seed,
+                    max_calls=max_calls,
+                    cache=cache,
+                    fail_under_kappa=fail_under_kappa,
+                    fail_over_bias=fail_over_bias,
+                    on_plan=lambda what, total, cached: typer.echo(
+                        _plan_line(loaded, what, total, cached), err=True
+                    ),
+                )
+            finally:
+                if loaded.calls_made != before:
+                    typer.echo(f"made {loaded.calls_made - before} model calls", err=True)
         _write(card, out, formats)
     except (InputError, JudgeError) as exc:
         _fail(str(exc))
