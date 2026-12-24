@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Close custom verdict caches even when input validation or call planning fails.
+- scripts/release_check.py now names missing wheel modules with forward slashes on every
+  platform, so the release check reports sub/b.py on Windows too.
 
 ## [0.4.0] - 2026-12-23
 

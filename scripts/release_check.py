@@ -115,7 +115,7 @@ def check_archives(wheel: Path, sdist: Path, root: Path | None = None) -> None:
     if root is not None:
         package = root / "src" / "judge_checker"
         missing = sorted(
-            str(path.relative_to(package))
+            path.relative_to(package).as_posix()
             for path in package.rglob("*.py")
             if f"judge_checker/{path.relative_to(package).as_posix()}" not in wheel_names
         )
