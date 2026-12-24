@@ -119,3 +119,30 @@ def test_budget_unreliable_judge() -> None:
 def test_budget_rejects_bad_target(bad: float) -> None:
     with pytest.raises(InputError, match="target_half_width"):
         label_budget(0.6, 2000, 0.8, 100, 0.9, 100, bad)
+
+
+def test_budget_reports_test_set_bottleneck() -> None:
+    b = label_budget(0.5, 800, 0.9, 300, 0.9, 300, 0.05)
+    assert b.attainable is True
+    assert "test set" in b.note.lower()
+    assert b.extra_test == 164
+    assert eq8_half_width(0.5, 964, 0.9, 300, 0.9, 300) <= 0.05
+    assert eq8_half_width(0.5, 963, 0.9, 300, 0.9, 300) > 0.05
+
+
+def test_budget_calibration_limited() -> None:
+    b = label_budget(0.5, 5000, 0.9, 100, 0.9, 100, 0.05)
+    assert b.attainable is True
+    assert b.extra_test is None
+
+
+def test_budget_test_items_can_reach_target_without_more_labels() -> None:
+    b = label_budget(0.5, 400, 0.9, 300, 0.9, 300, 0.05)
+    assert b.attainable is False
+    assert b.extra_test == 564
+
+
+def test_budget_neither_strategy_alone_can_reach_target() -> None:
+    b = label_budget(0.5, 400, 0.9, 100, 0.9, 100, 0.05)
+    assert b.attainable is False
+    assert b.extra_test is None

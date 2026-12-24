@@ -6,6 +6,7 @@ import json
 import math
 
 from judge_checker import JudgeCard, Verdict, check_consistency, correct_pass_rate, validate
+from judge_checker.stats.correction import label_budget
 
 NEW_KEYS = {"corrected_pass_rate", "label_budget", "consistency", "judge_settings"}
 
@@ -66,3 +67,31 @@ def test_markdown_sections() -> None:
     assert "3 runs of 4 items" in md
     assert "- Judge: model gpt-x, temperature 0.0, seed 7" in md
     assert md.index("## Corrected pass rate") < md.index("## Methods")
+
+
+def test_markdown_shows_both_budgets() -> None:
+    card = full_card()
+    card.label_budget = label_budget(0.5, 800, 0.9, 300, 0.9, 300, 0.05)
+    md = card.to_markdown()
+    assert "more human-pass" in md
+    assert "164 more unlabelled test items" in md
+    assert "The test set limits this interval" in md
+    assert json.loads(card.to_json())["label_budget"]["extra_test"] == 164
+
+
+def test_markdown_shows_unattainable_test_budget() -> None:
+    card = full_card()
+    card.label_budget = label_budget(0.5, 5000, 0.9, 100, 0.9, 100, 0.05)
+    assert "No finite test-item estimate" in card.to_markdown()
+    assert json.loads(card.to_json())["label_budget"]["extra_test"] is None
+
+
+def test_example_reports_test_set_bottleneck() -> None:
+    card = full_card()
+    result = card.corrected_pass_rate
+    assert result is not None
+    budget = result.labels_needed(0.03)
+    assert budget.attainable is True
+    assert budget.extra_total == 20776
+    assert budget.extra_test is None
+    assert "more than half the target variance" in budget.note
