@@ -103,7 +103,12 @@ module = ["scipy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-filterwarnings = ["error::ResourceWarning"]
+# A warning raised while an object is garbage-collected reaches pytest as
+# PytestUnraisableExceptionWarning, so both are errors.
+filterwarnings = [
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
 testpaths = ["tests", "src"]
 addopts = "--doctest-modules --cov=judge_checker --cov-report=term-missing"
 
