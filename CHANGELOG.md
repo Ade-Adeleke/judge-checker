@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Exclude annotators with undefined human kappa from `judge_like_for_like` in both the
+  point estimate and each bootstrap resample. Contributed by @Lazarus-coder.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
