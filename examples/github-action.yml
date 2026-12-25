@@ -36,9 +36,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-      # --format badge is newer than 0.4.0, so this installs a commit that has it. From the next
-      # release on, use "judge-checker==VERSION" instead.
-      - run: uv tool install "judge-checker @ git+https://github.com/Ade-Adeleke/judge-checker@9eb87c01dbf1ec09551344645a59047bfae96945"
+      # Pin the version you tested with, so a new release cannot change your gate unannounced.
+      - run: uv tool install "judge-checker==0.5.0"
       - name: Validate the judge
         run: >
           judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
@@ -85,7 +84,7 @@ jobs:
           git push origin judge-badge
 
 # To run a live judge instead of reading saved verdicts:
-# 1. Install the llm extra: "judge-checker[llm] @ git+https://...".
+# 1. Install the llm extra: "judge-checker[llm]==0.5.0".
 # 2. Replace --verdicts verdicts.jsonl with --judge judge.yaml --max-calls 500 (your spending cap).
 # 3. Add the key as a repository secret and pass it to the "Validate the judge" step only:
 #      env:

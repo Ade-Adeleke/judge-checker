@@ -4,7 +4,7 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.4 is released.** Install it with `pip install judge-checker`, or
+> **Status: v0.5 is released.** Install it with `pip install judge-checker`, or
 > `pip install "judge-checker[llm]"` to run LLM judges. Validate a judge you have already run
 > against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
@@ -14,7 +14,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > and Markdown), and `judge-checker report` turns a saved card into a printable HTML page
 > (`pip install "judge-checker[html]"`). Adapters read the judges you already run in Promptfoo,
 > Inspect, DeepEval and MLflow (`judge_checker.adapters`). For agents, `judge-checker reliability`
-> reports pass@k and pass^k from repeated trials. See the
+> reports pass@k and pass^k from repeated trials. `--format badge` gives a README badge, and an
+> example GitHub Actions workflow gates pull requests on the judge. See the
 > [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
@@ -687,11 +688,9 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-v0.4 is complete: adapters read results from [Promptfoo](docs/integrations/promptfoo.md),
-[Inspect](docs/integrations/inspect.md), [DeepEval](docs/integrations/deepeval.md) and
-[MLflow](docs/integrations/mlflow.md), so you can check the judges you already run there.
-Next is a GitHub Action example (v0.5), and a stable API with a docs site
-(v1.0). The [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks
+v0.5 is complete: pass@k and pass^k for agents, an HTML card, a [README badge](#readme-badge)
+and an [example GitHub Actions workflow](examples/github-action.yml). Next is a stable API with a
+docs site (v1.0). The [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks
 every item and its milestone. Ideas and requests are welcome as new issues.
 
 ## Development
