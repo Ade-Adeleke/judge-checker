@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Exclude annotators with undefined human kappa from `judge_like_for_like` in both the
+  point estimate and each bootstrap resample. Contributed by @Lazarus-coder.
 - Close custom verdict caches even when input validation or call planning fails.
 - scripts/release_check.py now names missing wheel modules with forward slashes on every
   platform, so the release check reports sub/b.py on Windows too.

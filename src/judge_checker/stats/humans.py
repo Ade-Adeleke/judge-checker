@@ -210,8 +210,8 @@ class HumanAgreement(BaseModel):
     quadratic weighted for ordinal scales). Those leave-one-out consensuses drop the items where
     the other annotators tie, so the ceiling is not directly comparable with the judge's kappa
     against the full consensus. ``judge_like_for_like`` puts the judge on the same footing: its
-    kappa against each leave-one-out consensus (on the items that annotator labelled), averaged;
-    it is present when the judge's verdicts were supplied.
+    kappa against each leave-one-out consensus (on the items that annotator labelled), averaged
+    only where the human kappa is defined. It is present when the judge's verdicts were supplied.
     All intervals are seeded item-level percentile bootstraps over ``n_resamples`` resamples.
 
     Examples
@@ -383,13 +383,13 @@ def human_agreement(
         kappas = np.stack(
             [table_kappa(np.asarray((s_a.T @ w.T).T).reshape(-1, k, k)) for s_a in cell_ind]
         )
-        judge_kappas = (
-            np.stack(
+        if judge_ind:
+            judge_kappas = np.stack(
                 [table_kappa(np.asarray((s_j.T @ w.T).T).reshape(-1, k, k)) for s_j in judge_ind]
             )
-            if judge_ind
-            else np.empty((0, w.shape[0]))
-        )
+            judge_kappas[np.isnan(kappas)] = np.nan
+        else:
+            judge_kappas = np.empty((0, w.shape[0]))
         return np.asarray(fleiss), alpha, kappas, judge_kappas
 
     def mean_defined(kappas: NDArray[np.float64]) -> NDArray[np.float64]:

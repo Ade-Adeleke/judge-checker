@@ -186,6 +186,29 @@ def test_judge_scored_against_the_same_leave_one_out_consensuses() -> None:
         .judge_like_for_like is None  # fmt: skip
 
 
+def test_judge_excludes_undefined_human_comparisons() -> None:
+    # The first pair agrees perfectly. The third annotator always votes 0, so
+    # neither comparison in the second pair contributes, even though the judge
+    # has kappa -1 against the fourth annotator.
+    mat = [[0, 0, NAN, NAN], [1, 1, NAN, NAN], [NAN, NAN, 0, 0], [NAN, NAN, 0, 1]]
+    res = human_agreement(mat, names(4), kind="binary", levels=[0, 1], judge=[0, 1, 1, 0])
+    assert res.ceiling.value == 1.0
+    assert res.judge_like_for_like is not None
+    assert res.judge_like_for_like.value == 1.0
+
+
+def test_judge_excludes_undefined_human_comparisons_in_each_resample() -> None:
+    # Any two rows leave a constant human or judge. Only permutations of all
+    # three rows have a defined comparison, so the interval is a single point.
+    mat = np.array([[0, 0], [0, 1], [1, 1]])
+    judge = np.array([1, 0, 1])
+    expected = _like_for_like(mat, judge)
+    res = human_agreement(mat, names(2), kind="binary", levels=[0, 1], judge=judge)
+    score = res.judge_like_for_like
+    assert score is not None
+    assert [score.value, score.ci_low, score.ci_high] == pytest.approx([expected] * 3)
+
+
 @pytest.mark.parametrize("m", [3, 4, 5])
 def test_equally_accurate_judge_matches_the_ceiling(m: int) -> None:
     rng = np.random.default_rng(m)
