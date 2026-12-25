@@ -6,24 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - README badge: `--format badge` on `validate`, `estimate`, `probe` and `report` (and
   `card.to_badge()`) gives the JSON for a shields.io endpoint badge, such as `judge kappa
   0.68 [0.58, 0.78]`. The colour follows the lower end of the interval, and a failed gate makes
-  it red. See `docs/judge-card.md`.
+  it red. See `docs/judge-card.md`. Contributed by @davidcelekli.
 - Example GitHub Actions workflow, `examples/github-action.yml`: validates a judge from saved
   verdicts, fails the run when a gate fails, and still uploads the card and updates the README
   badge. The badge is kept on its own branch and is never updated from a pull request.
   Contributed by @davidcelekli.
-- `labels_needed()` reports additional unlabelled test items with calibration fixed and
-  identifies a test-set variance bottleneck. Judge cards show both budgets.
+- Test-set budget: `labels_needed()` also reports `extra_test`, how many more unlabelled test
+  items would reach the target half-width with the calibration labels held fixed, and its note
+  says when the test set, rather than the labels, is what limits the interval. Judge cards show
+  both budgets. Contributed by @NANA-YMS.
 
 ### Fixed
 
 - Close custom verdict caches even when input validation or call planning fails.
-- scripts/release_check.py now names missing wheel modules with forward slashes on every
-  platform, so the release check reports sub/b.py on Windows too.
+  Contributed by @k48561276-a11y.
+- The release check (`scripts/release_check.py`) names missing wheel modules with forward
+  slashes on Windows too, as the wheel does. Contributed by @c990china.
 
 ## [0.4.0] - 2026-12-23
 
