@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /
+    # Update uv.lock only. pyproject.toml sets minimum versions so the package installs
+    # alongside older numpy, scipy and so on; Dependabot must never raise them.
+    versioning-strategy: lockfile-only
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
