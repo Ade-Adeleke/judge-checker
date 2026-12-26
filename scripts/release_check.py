@@ -7,6 +7,8 @@ Checks, in order (the first failure stops the run with a non-zero exit and the r
 
 1. ``pyproject.toml`` and ``src/judge_checker/_version.py`` agree on the version, and
    ``CHANGELOG.md`` has a ``## [<version>]`` heading.
+   ``CITATION.cff`` gives the same version; with ``--release`` its ``date-released`` is also
+   the date in that heading.
 2. ``uv build`` into a temporary directory makes one wheel and one sdist.
 3. The wheel has ``py.typed``; neither archive contains private files, ``.env`` files or ``dist/``.
 4. A clean virtual environment installs the wheel, and ``judge-checker --version`` prints the
@@ -80,6 +82,43 @@ def check_versions(root: Path, *, release: bool = False) -> str:
                 "put the release date in it before releasing"
             )
     return from_pyproject
+
+
+def check_citation(root: Path, version: str, *, release: bool = False) -> None:
+    """Check ``CITATION.cff`` gives ``version``; with ``release=True``, the changelog's date too.
+
+    GitHub's "Cite this repository" button and Zenodo both read this file, so a stale version
+    or date would be published with the release.
+    """
+    path = root / "CITATION.cff"
+    if not path.is_file():
+        raise ReleaseCheckError("CITATION.cff is missing; restore it from the repository")
+    citation = path.read_text(encoding="utf-8")
+    found = re.search(r'^version:\s*["\']?([^"\'\s]+)', citation, re.MULTILINE)
+    if found is None:
+        raise ReleaseCheckError("CITATION.cff has no top-level 'version:' line")
+    if found.group(1) != version:
+        raise ReleaseCheckError(
+            f"CITATION.cff says version {found.group(1)} but pyproject.toml says {version}; "
+            "make them the same"
+        )
+    if not release:
+        return
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    heading = re.search(rf"^## \[{re.escape(version)}\].*$", changelog, re.MULTILINE)
+    changelog_date = re.search(r"\d{4}-\d{2}-\d{2}", heading.group(0)) if heading else None
+    cited_date = re.search(r'^date-released:\s*["\']?(\d{4}-\d{2}-\d{2})', citation, re.MULTILINE)
+    if changelog_date is None:
+        raise ReleaseCheckError(
+            f"CHANGELOG.md heading for {version} has no YYYY-MM-DD date "
+            "to check CITATION.cff against"
+        )
+    if cited_date is None or cited_date.group(1) != changelog_date.group(0):
+        said = cited_date.group(1) if cited_date else "nothing"
+        raise ReleaseCheckError(
+            f"CITATION.cff date-released says {said} but CHANGELOG.md says "
+            f"{changelog_date.group(0)} for {version}; make them the same"
+        )
 
 
 def _is_secret_file(name: str) -> bool:
@@ -184,8 +223,13 @@ def smoke_test(wheel: Path, version: str, root: Path, work: Path) -> None:
 def main() -> int:
     """Run every check; print one line each; return the exit code."""
     try:
-        version = check_versions(ROOT, release="--release" in sys.argv[1:])
-        print(f"ok: version {version} agrees in pyproject.toml, _version.py and CHANGELOG.md")
+        release = "--release" in sys.argv[1:]
+        version = check_versions(ROOT, release=release)
+        check_citation(ROOT, version, release=release)
+        print(
+            f"ok: version {version} agrees in pyproject.toml, _version.py, CHANGELOG.md "
+            "and CITATION.cff"
+        )
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             wheel, sdist = build(ROOT, work / "dist")

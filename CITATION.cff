@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use judge-checker in your work, please cite it using these details."
+type: software
+title: "judge-checker"
+abstract: >-
+  Check whether an LLM judge can be trusted, and correct the scores it produces.
+  judge-checker measures a judge's agreement with human labels using
+  chance-corrected statistics with confidence intervals, checks it for position,
+  length and self-preference bias, and corrects the pass rate it reports for the
+  judge's measured error rate.
+authors:
+  - given-names: Moshood
+    family-names: Adekunjo
+version: "0.5.0"
+date-released: "2026-12-25"
+license: Apache-2.0
+repository-code: "https://github.com/Ade-Adeleke/judge-checker"
+repository-artifact: "https://pypi.org/project/judge-checker/"
+url: "https://judge-checker.dev"
+keywords:
+  - LLM-as-a-judge
+  - evaluation
+  - inter-rater agreement
+  - Cohen's kappa
+  - Krippendorff's alpha
+  - bias
+  - confidence intervals

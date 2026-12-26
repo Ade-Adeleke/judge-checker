@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CITATION.cff`, so GitHub shows "Cite this repository" and Zenodo can archive each release
+  with the same details. `scripts/release_check.py` checks its version matches the package and,
+  with `--release`, that its `date-released` matches the changelog.
+
 ### Fixed
 
 - Exclude annotators with undefined human kappa from `judge_like_for_like` in both the

@@ -54,6 +54,62 @@ def test_changelog_needs_a_heading_for_the_version(tmp_path: Path) -> None:
         script.check_versions(bad)
 
 
+def write_citation(root: Path, version: str, date: str = "2026-12-25") -> None:
+    (root / "CITATION.cff").write_text(
+        f'cff-version: 1.2.0\ntitle: "x"\nversion: "{version}"\ndate-released: "{date}"\n'
+    )
+
+
+def test_citation_in_the_repo_agrees_with_the_version() -> None:
+    script = load_script()
+    version, _ = script.read_versions(ROOT)
+    script.check_citation(ROOT, version)
+
+
+def test_citation_version_must_match(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path, "0.2.0", "0.2.0", "## [0.2.0] - 2026-12-25\n")
+    write_citation(root, "0.2.0")
+    script.check_citation(root, "0.2.0")
+    write_citation(root, "0.1.0")
+    with pytest.raises(script.ReleaseCheckError, match=r"CITATION\.cff.*0\.1\.0.*0\.2\.0"):
+        script.check_citation(root, "0.2.0")
+
+
+def test_citation_is_required(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path, "0.2.0", "0.2.0", "## [0.2.0] - 2026-12-25\n")
+    with pytest.raises(script.ReleaseCheckError, match="CITATION.cff is missing"):
+        script.check_citation(root, "0.2.0")
+
+
+def test_cff_version_key_is_not_read_as_the_version(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path, "1.2.0", "1.2.0", "## [1.2.0] - 2026-12-25\n")
+    (root / "CITATION.cff").write_text('cff-version: 1.2.0\ntitle: "x"\n')
+    with pytest.raises(script.ReleaseCheckError, match="no top-level 'version:'"):
+        script.check_citation(root, "1.2.0")
+
+
+def test_citation_date_is_checked_only_for_a_release(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path, "0.2.0", "0.2.0", "## [0.2.0] - 2026-12-25\n")
+    write_citation(root, "0.2.0", date="2026-12-20")
+    script.check_citation(root, "0.2.0")
+    with pytest.raises(script.ReleaseCheckError, match=r"2026-12-20.*2026-12-25"):
+        script.check_citation(root, "0.2.0", release=True)
+    write_citation(root, "0.2.0", date="2026-12-25")
+    script.check_citation(root, "0.2.0", release=True)
+
+
+def test_citation_date_needs_a_dated_changelog_heading(tmp_path: Path) -> None:
+    script = load_script()
+    root = fake_root(tmp_path, "0.2.0", "0.2.0", "## [0.2.0] - unreleased\n")
+    write_citation(root, "0.2.0")
+    with pytest.raises(script.ReleaseCheckError, match="no YYYY-MM-DD date"):
+        script.check_citation(root, "0.2.0", release=True)
+
+
 def make_wheel(path: Path, names: list[str]) -> None:
     with zipfile.ZipFile(path, "w") as z:
         for name in names:

@@ -697,6 +697,12 @@ every item and its milestone. Ideas and requests are welcome as new issues.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Citing judge-checker
+
+If you use judge-checker in a paper or report, please cite it. GitHub's "Cite this repository"
+button gives APA and BibTeX from [CITATION.cff](CITATION.cff), which also names the version you
+used.
+
 ## Contributors
 
 Thank you to everyone who has contributed:
