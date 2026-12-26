@@ -697,6 +697,16 @@ every item and its milestone. Ideas and requests are welcome as new issues.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Contributors
+
+Thank you to everyone who has contributed:
+[@Boulea7](https://github.com/Boulea7),
+[@c990china](https://github.com/c990china),
+[@davidcelekli](https://github.com/davidcelekli),
+[@k48561276-a11y](https://github.com/k48561276-a11y),
+[@Lazarus-coder](https://github.com/Lazarus-coder) and
+[@NANA-YMS](https://github.com/NANA-YMS).
+
 ## Licence
 
 Apache-2.0
