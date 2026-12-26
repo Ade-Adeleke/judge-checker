@@ -1,0 +1,4 @@
+# Every pull request requests a review from the maintainer. The last matching
+# line wins, so per-area owners go below this one, for example:
+#   /src/judge_checker/adapters/ @Ade-Adeleke @regular-contributor
+* @Ade-Adeleke
