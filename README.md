@@ -704,8 +704,9 @@ Thank you to everyone who has contributed:
 [@c990china](https://github.com/c990china),
 [@davidcelekli](https://github.com/davidcelekli),
 [@k48561276-a11y](https://github.com/k48561276-a11y),
-[@Lazarus-coder](https://github.com/Lazarus-coder) and
-[@NANA-YMS](https://github.com/NANA-YMS).
+[@Lazarus-coder](https://github.com/Lazarus-coder),
+[@NANA-YMS](https://github.com/NANA-YMS) and
+[@ysfce](https://github.com/ysfce).
 
 ## Licence
 
