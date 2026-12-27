@@ -6,8 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An ordinal judge's reply keeps its minus sign when `levels` start below 0: "Score: -1" on
+  `levels: [-1, 1]` was read as 1, the best score instead of the worst. "Score: 3-4" is now
+  unreadable (asked once more, then the run stops); before, the range was dropped and a number in
+  an earlier line, such as "2 factual errors", became the score. Verdicts already in the cache keep
+  the label they were read with, so give such judges `--no-cache` or a new `--cache-dir`.
+  Contributed by @davidcelekli.
+
+## [0.5.2] - 2026-12-27
+
 ### Added
 
+- `CITATION.cff` lists David M. Celekli (@davidcelekli) as an author, for the adapters, the README
+  badge and the GitHub Actions example. `CONTRIBUTING.md` says how contributors are credited.
+- The README shows the example judge's kappa and links to the command that generated the badge.
+  Contributed by @tahaakkbar.
 - The README and `CITATION.cff` give judge-checker's Zenodo DOI, `10.5281/zenodo.25670838`, which always
   points to the latest release.
 
@@ -21,12 +36,15 @@ All notable changes to this project are documented here. The format follows
 - The label budget now returns zero extra labels and marks the target as attainable when the
   adjusted Wald half-width already meets it before clipping. A note explains when the
   reported bootstrap half-width still exceeds the target. Contributed by @labudoge.
-- An ordinal judge's reply keeps its minus sign when `levels` start below 0: "Score: -1" on
-  `levels: [-1, 1]` was read as 1, the best score instead of the worst. "Score: 3-4" is now
-  unreadable (asked once more, then the run stops); before, the range was dropped and a number in
-  an earlier line, such as "2 factual errors", became the score. Verdicts already in the cache keep
-  the label they were read with, so give such judges `--no-cache` or a new `--cache-dir`.
-  Contributed by @davidcelekli.
+- Ordinal cards now check the full set of scores when comparing the judge with each
+  leave-one-annotator-out consensus. A judge score seen only on a tied item could block
+  a valid card, and a human score outside the declared range could go unnoticed.
+  Contributed by @labudoge.
+- The self-preference probe reads the model family behind a host's name. Amazon Bedrock's
+  `us.anthropic.claude-...` was the family `us`, `ft:gpt-4o-mini:...` was `ft` and
+  `chatgpt-4o-latest` was `chatgpt`, so a judge's own family's answers could count as another's
+  and hide its bias. They are now `claude`, `gpt` and `gpt`. A gap on such names can change; use
+  `--judge-family claude`, not `anthropic`, for Bedrock's Claude. Contributed by @davidcelekli.
 
 ## [0.5.1] - 2026-12-26
 

@@ -11,9 +11,11 @@ abstract: >-
 authors:
   - given-names: Moshood
     family-names: Adekunjo
-version: "0.5.1"
+  - given-names: David M.
+    family-names: Celekli
+version: "0.5.2"
 doi: 10.5281/zenodo.25670838
-date-released: "2026-12-26"
+date-released: "2026-12-27"
 license: Apache-2.0
 repository-code: "https://github.com/Ade-Adeleke/judge-checker"
 repository-artifact: "https://pypi.org/project/judge-checker/"

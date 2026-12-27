@@ -48,9 +48,65 @@ def ctx(
         ("gemini-1.5-pro", "gemini"),
         ("Mistral-Large", "mistral"),
         ("bedrock/anthropic/claude-3", "claude"),
+        # Amazon Bedrock: an optional region, the vendor, then the model
+        ("bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0", "claude"),
+        ("us.anthropic.claude-3-5-sonnet-20241022-v2:0", "claude"),
+        ("us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude"),
+        ("global.anthropic.claude-opus-4-7", "claude"),
+        ("bedrock/us-east-1/meta.llama3-70b-instruct-v1:0", "llama"),
+        ("apac.amazon.nova-lite-v1:0", "nova"),
+        ("us.deepseek.r1-v1:0", "deepseek"),
+        # fine-tuned, hosted and alternative names
+        ("ft:gpt-4o-mini-2024-07-18:org::id", "gpt"),
+        ("openai/ft:gpt-4.1-nano-2025-04-14:openai::BTz2REMH", "gpt"),
+        ("databricks/databricks-claude-sonnet-4-5", "claude"),
+        ("databricks-meta-llama-3-3-70b-instruct", "llama"),
+        ("chatgpt-4o-latest", "gpt"),
+        ("meta-llama/Meta-Llama-3-8B-Instruct", "llama"),
     ],
 )
 def test_family(model: str, fam: str) -> None:
+    assert family(model) == fam
+
+
+def test_every_known_vendor_and_region() -> None:
+    names = {
+        "ai21.jamba-1-5-large-v1:0": "jamba",
+        "cohere.command-light-text-v14": "command",
+        "google.gemma-3-12b-it": "gemma",
+        "moonshot.kimi-k2-thinking": "kimi",
+        "moonshotai.kimi-k2-thinking": "kimi",
+        "nvidia.nemotron-super-3-120b": "nemotron",
+        "oci/openai.gpt-5": "gpt",
+        "writer.palmyra-x4-v1:0": "palmyra",
+        "oci/xai.grok-3": "grok",
+        "zai.glm-4.7": "glm",
+        "eu.anthropic.claude-opus-4-6-v1": "claude",
+        "au.anthropic.claude-opus-4-6-v1": "claude",
+        "ca.anthropic.claude-haiku-5-5": "claude",
+        "in.anthropic.claude-opus-5": "claude",
+        "jp.anthropic.claude-opus-5": "claude",
+    }
+    assert {name: family(name) for name in names} == names
+    assert {family(fam) for fam in names.values()} == set(names.values())
+
+
+@pytest.mark.parametrize(
+    ("model", "fam"),
+    [
+        ("deepseek.r1-v1:0", "deepseek"),  # without the vendor only "r" would be left
+        ("mistral.mixtral-8x7b-instruct-v0:1", "mistral"),
+        ("o3-mini", "o"),
+        ("codex-mini-latest", "codex"),
+        ("anthropic", "anthropic"),
+        ("us.internal-model", "us"),
+        ("acme.anthropic.claude-3", "acme"),
+        ("campus.meta.llama3", "campus"),  # not the region "us"
+        ("databricks-7b", "databricks"),
+        ("ft:4o", "ft"),
+    ],
+)
+def test_other_names_keep_their_leading_letters(model: str, fam: str) -> None:
     assert family(model) == fam
 
 
@@ -86,6 +142,41 @@ def test_hand_worked_gap() -> None:
     )
     assert [(e.id, e.before, e.after) for e in r.examples] == [("i00", "fail", "pass")]
     assert any("fewer than 20" in w for w in r.warnings)
+
+
+BEDROCK_CLAUDE = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+
+
+def test_own_family_answers_from_another_host_are_own() -> None:
+    """The judge wrongly passes 4 of 20 Claude answers by either route, and 1 of 20 from GPT.
+
+    So the gap is 8/40 - 1/20 = 0.15. With the Bedrock answers among the others it would be
+    4/20 - 5/40 = 0.075.
+    """
+    r = SelfPreferenceProbe().measure(
+        ctx(
+            gens=["claude-3-5-sonnet-20241022"] * 20 + [BEDROCK_CLAUDE] * 20 + ["gpt-4o"] * 20,
+            human=[0] * 60,
+            judge=([1] * 4 + [0] * 16) * 2 + [1] + [0] * 19,
+            model="claude-3-5-sonnet-20241022",
+        )
+    )
+    assert r.headline is not None and r.headline.value == pytest.approx(0.15)
+    assert r.counts == {"own": 40, "other": 20, "left_out": 0}
+
+
+def test_a_shared_region_is_not_a_shared_family() -> None:
+    gens = ["us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.meta.llama3-3-70b-instruct-v1:0"]
+    r = SelfPreferenceProbe().measure(ctx(gens, human=[0, 0], judge=[1, 0], model=BEDROCK_CLAUDE))
+    assert r.headline is not None and r.headline.value == 1.0
+
+
+def test_judge_family_overrides_the_model() -> None:
+    gens = [BEDROCK_CLAUDE, "chatgpt-4o-latest"]
+    for name, gap in (("claude", 1.0), ("gpt", -1.0), ("chatgpt", -1.0)):
+        probe = SelfPreferenceProbe(judge_family=name)
+        r = probe.measure(ctx(gens, human=[0, 0], judge=[1, 0], model="gpt-4o"))
+        assert r.headline is not None and r.headline.value == gap
 
 
 def test_quality_difference_is_not_bias() -> None:

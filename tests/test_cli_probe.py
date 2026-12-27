@@ -119,3 +119,35 @@ def test_failed_bias_gate_reaches_the_badge(tmp_path: Path, fake: Verbose) -> No
     assert result.exit_code == 1, result.output
     badge = json.loads((out / "badge.json").read_text())
     assert badge["message"].endswith(", gate failed") and badge["color"] == "red"
+
+
+def test_self_preference_gate_sees_the_family_behind_a_bedrock_name(
+    tmp_path: Path, fake: Verbose
+) -> None:
+    """Humans fail all 60 answers. The judge passes 4 of 20, 4 of 20 and 1 of 20."""
+    passes = {
+        "claude-3-5-sonnet-20241022": 4,
+        "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0": 4,
+        "gpt-4o": 1,
+    }
+    rows = [
+        {
+            "id": f"{group}-{n}",
+            "output": "one two three four" if n < k else "one two",
+            "human_label": "fail",
+            "generator": generator,
+        }
+        for group, (generator, k) in enumerate(passes.items())
+        for n in range(20)
+    ]
+    labels = tmp_path / "labels.jsonl"
+    labels.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    judge = Path(judge_yaml(tmp_path))
+    text = judge.read_text(encoding="utf-8")
+    judge.write_text(text.replace("gpt-4o-mini", "claude-3-5-sonnet-20241022"), encoding="utf-8")
+    args = ["probe", "--labels", str(labels), "--judge", str(judge), "--out", str(tmp_path / "out")]
+    args += ["--probes", "self-preference", "--fail-over-bias", "0.1", "--format", "json"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1, result.output
+    card = json.loads((tmp_path / "out" / "card.json").read_text(encoding="utf-8"))
+    assert card["probes"][0]["headline"]["value"] == pytest.approx(0.15)  # 8/40 - 1/20

@@ -276,3 +276,5 @@ def test_reliability_cards_have_no_badge(tmp_path: Path) -> None:
 
 def test_readme_shows_the_badge_the_example_gives() -> None:
     assert FIXTURE in (ROOT / "README.md").read_text(encoding="utf-8")
+    # The badge at the top of the README reads this file from main.
+    assert (EXAMPLES / "badge.json").read_text(encoding="utf-8") == FIXTURE

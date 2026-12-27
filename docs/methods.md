@@ -180,7 +180,10 @@ the human labels and asks how far the judge **out-passes the humans** in each gr
 - Each answer needs a human label and a metadata field (`generator` by default) naming the
   model that wrote it; other answers are left out and counted. Families are the leading letters
   of the model name after any provider prefix, lower-cased: `openai/gpt-4o-mini` is `gpt`,
-  `claude-3-5-sonnet` is `claude`. The judge's family comes from its model or `--judge-family`.
+  `claude-3-5-sonnet` is `claude`. The prefix can also be an Amazon Bedrock region and vendor
+  (`us.anthropic.claude-...` is `claude`), `ft:` or `databricks-`; `chatgpt-4o-latest` is `gpt`
+  and `Meta-Llama-3-8B` is `llama`. Any other name keeps its leading letters, so `o3-mini` is `o`,
+  not `gpt`. The judge's family comes from its model or `--judge-family`.
 - For each answer `d = judge - human` (1/0 on the binary scale, the score on an ordinal one).
   The headline `excess_pass_gap` is the mean `d` on the judge's family's answers minus the mean
   on other families' answers. Its interval is a percentile bootstrap that resamples answers

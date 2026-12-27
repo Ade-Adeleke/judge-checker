@@ -129,6 +129,34 @@ def test_ordinal_multi(tmp_path: Path) -> None:
     assert card.gates[0].name.startswith("weighted_kappa")
 
 
+@pytest.mark.parametrize("levels", [None, (1, 5)])
+def test_ordinal_panel_uses_verdict_on_tied_item(
+    tmp_path: Path, levels: tuple[int, int] | None
+) -> None:
+    rows = [
+        ("i1", "1", "1", "1"),
+        ("i2", "2", "2", "2"),
+        ("i3", "3", "3", "3"),
+        ("i4", "4", "4", "4"),
+        ("i5", "1", "4", "5"),
+    ]
+    files = write(tmp_path, rows, header="id,human_label_a,human_label_b\n")
+    card = validate(*files, scale="ordinal", levels=levels)
+    assert card.agreement.percent_agreement.n == 4
+    panel = card.human_agreement
+    assert panel is not None and panel.judge_like_for_like is not None
+    # Leaving either annotator out breaks the tie. The judge's quadratic kappas
+    # on all five items are 1 - 16/20 and 1 - 1/17.
+    assert panel.judge_like_for_like.value == pytest.approx((1 / 5 + 16 / 17) / 2)
+
+
+def test_ordinal_panel_respects_declared_levels_on_tied_item(tmp_path: Path) -> None:
+    rows = [("i1", "1", "1", "1"), ("i2", "2", "2", "2"), ("i3", "1", "5", "4")]
+    files = write(tmp_path, rows, header="id,human_label_a,human_label_b\n")
+    with pytest.raises(InputError, match="label 5"):
+        validate(*files, scale="ordinal", levels=(1, 4))
+
+
 def test_nominal_multi_with_judge_only_category(tmp_path: Path) -> None:
     labels, verdicts = make_panel(tmp_path, "nominal")
     card = validate(labels, verdicts, scale="nominal")

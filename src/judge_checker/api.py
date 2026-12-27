@@ -266,7 +266,11 @@ def validate(
         if scale == "binary":
             human_levels: list[float] = [0.0, 1.0]
         elif scale == "ordinal":
-            human_levels = infer_levels(label_set.matrix.ravel(), judge, "ordinal").tolist()
+            # Leave-one-out comparisons can use items dropped from the main consensus.
+            human_levels = infer_levels(label_set.matrix.ravel(), all_judge, "ordinal").tolist()
+            if levels is not None:
+                # Enforce the declared bounds without bootstrapping unused outer levels.
+                human_levels = [x for x in human_levels if levels[0] <= x <= levels[1]]
         else:
             human_levels = [float(c) for c in range(len(names or []))]
         humans = human_agreement(
