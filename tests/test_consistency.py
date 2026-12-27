@@ -38,6 +38,68 @@ def test_flip_rate_hand_worked() -> None:
     assert c.flipped_ids == ["b", "d"]
 
 
+def coin_flips(runs: int, stable: int) -> dict[str, list[object]]:
+    """``stable`` items that never change, and one item per pattern of ``runs`` fair coin flips."""
+    patterns = {f"s{i}": [i % 2] * runs for i in range(stable)}
+    return patterns | {f"c{p}": [p >> s & 1 for s in range(runs)] for p in range(2**runs)}
+
+
+def test_rerun_flip_rate_hand_worked() -> None:
+    """Items b and d differ in 2 of their 3 pairs of runs: (2/3 + 2/3) / 4 = 1/3."""
+    c = consistency(runs_of(HAND), bootstrap=0)
+    assert c.rerun_flip_rate is not None
+    assert c.rerun_flip_rate.value == pytest.approx(1 / 3)
+    assert c.rerun_flip_rate.n == 4
+    assert math.isnan(c.rerun_flip_rate.ci_low) and math.isnan(c.rerun_flip_rate.ci_high)
+
+
+@pytest.mark.parametrize(
+    "runs, stable, any_change", [(2, 16, 0.10), (3, 32, 0.15), (5, 128, 0.1875)]
+)
+def test_rerun_flip_rate_does_not_grow_with_the_runs(
+    runs: int, stable: int, any_change: float
+) -> None:
+    """One item in five is a coin flip, so one rerun changes 20% x 1/2 = 10% of the verdicts."""
+    c = consistency(runs_of(coin_flips(runs, stable)))
+    assert c.flip_rate.value == pytest.approx(any_change)
+    assert c.rerun_flip_rate is not None
+    assert c.rerun_flip_rate.value == pytest.approx(0.10)
+    assert c.rerun_flip_rate.ci_low < 0.10 < c.rerun_flip_rate.ci_high
+
+
+def test_rerun_flip_rate_is_the_mean_over_all_pairs_of_runs() -> None:
+    rng = np.random.default_rng(3)
+    verdicts = rng.integers(0, 3, size=(40, 4))
+    c = consistency(runs_of({f"i{n}": row.tolist() for n, row in enumerate(verdicts)}), bootstrap=0)
+    pairs = [(verdicts[:, a] != verdicts[:, b]).mean() for a in range(4) for b in range(a)]
+    assert c.rerun_flip_rate is not None
+    assert c.rerun_flip_rate.value == pytest.approx(np.mean(pairs))
+
+
+def test_rerun_flip_rate_interval_resamples_items() -> None:
+    differs = np.array([0.0] * 34 + [2 / 3] * 6)  # the six mixed patterns of three coin flips
+    draws = np.random.default_rng(5).multinomial(40, np.full(40, 1 / 40), size=50) @ differs / 40
+    low, high, _ = percentile_interval(draws, 0.9)
+    patterns = dict(sorted(coin_flips(3, 32).items(), key=lambda kv: len(set(kv[1]))))
+    e = consistency(runs_of(patterns), bootstrap=50, seed=5, level=0.9).rerun_flip_rate
+    assert e is not None and (e.method, e.ci_level) == ("bootstrap", 0.9)
+    assert (e.ci_low, e.ci_high) == (pytest.approx(low), pytest.approx(high))
+    other = consistency(runs_of(patterns), bootstrap=50, seed=6, level=0.9).rerun_flip_rate
+    assert other is not None and (other.ci_low, other.ci_high) != (e.ci_low, e.ci_high)
+
+
+@pytest.mark.parametrize(
+    "patterns",
+    [
+        {"a": [1, 1], "b": [1, 0], "c": [0, 0]},  # two runs: there is only one pair
+        {"a": [1, 1, 1], "b": [0, 0, 0]},  # nothing changed: resampling could only give 0 to 0
+    ],
+)
+def test_rerun_flip_rate_equals_the_flip_rate(patterns: dict[str, list[object]]) -> None:
+    c = consistency(runs_of(patterns))
+    assert c.rerun_flip_rate == c.flip_rate and c.flip_rate.method == "wilson"
+
+
 def test_fleiss_hand_worked() -> None:
     assert consistency(runs_of(HAND), bootstrap=0).fleiss_kappa.value == pytest.approx(1 / 3)
 

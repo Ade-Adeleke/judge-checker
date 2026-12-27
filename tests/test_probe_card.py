@@ -82,6 +82,36 @@ def test_noise_floor_line_with_consistency() -> None:
     c.consistency = check_consistency(verdicts, bootstrap=0)
     c.probes = [result()]
     assert "Noise floor: the flip rate with nothing changed is 0.500" in c.to_markdown()
+    assert "between two runs" not in c.to_markdown()
+
+
+def test_noise_floor_is_for_one_rerun_when_there_are_more() -> None:
+    from judge_checker import check_consistency
+    from judge_checker.models import Verdict
+
+    c = card()
+    verdicts = [
+        Verdict(item_id=i, label=label, sample_index=s, judge_id="j")
+        for i, labels in {"a": [1, 1, 1], "b": [1, 1, 0], "c": [0, 0, 0], "d": [1, 0, 0]}.items()
+        for s, label in enumerate(labels)
+    ]
+    c.consistency = check_consistency(verdicts)
+    c.probes = [result()]
+    md = c.to_markdown()
+    assert "| Flip rate | 0.500 |" in md
+    floor = c.consistency.rerun_flip_rate
+    assert floor is not None and floor.ci_low != c.consistency.flip_rate.ci_low
+    interval = f"({floor.ci_low:.3f} to {floor.ci_high:.3f})"
+    assert (
+        f"Noise floor: the flip rate between two runs with nothing changed is 0.333 {interval}"
+        in md
+    )
+    assert JudgeCard.model_validate_json(c.to_json()).to_markdown() == md
+
+    data = json.loads(c.to_json())
+    del data["consistency"]["rerun_flip_rate"]  # a card saved by an earlier version
+    old = JudgeCard.model_validate_json(json.dumps(data)).to_markdown()
+    assert "Noise floor: the flip rate with nothing changed is 0.500 (" in old
 
 
 def test_probe_gates() -> None:

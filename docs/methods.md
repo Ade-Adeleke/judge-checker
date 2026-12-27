@@ -92,7 +92,12 @@ half of the target variance budget (Eq. 15), the note identifies this bottleneck
 - **Complete items.** `k` is the most runs any item has. Items with fewer verdicts are left out
   and counted (`n_incomplete`). At least 2 runs and 2 complete items are needed.
 - **Flip rate.** The share of items whose verdicts are not all the same, with a Wilson score
-  interval (Wilson 1927).
+  interval (Wilson 1927). It grows with `k`: with a fifth of the items a fair coin flip, it is
+  10% for 2 runs and 18.75% for 5.
+- **Flip rate between two runs** (`rerun_flip_rate`). The share of items that differ between two
+  runs, averaged over all pairs of runs: `1 - mean(P_i)`, with `P_i` as below. In the same example
+  it is 10% for any `k`. With 2 runs, or no change at all, it is the flip rate itself; otherwise
+  its interval is the bootstrap below.
 - **Fleiss' kappa across runs** (Fleiss 1971), treating each run as a rater: with `c_ij` the
   number of runs giving item `i` label `j`, per-item agreement is
   `P_i = (sum_j c_ij^2 - k) / (k (k - 1))`, `p_j` is the overall share of label `j`, and
@@ -129,7 +134,8 @@ in each task's own score. With a single task, both bounds equal its score.
 A probe changes something that should not matter, runs the judge again on the changed items
 (through the verdict cache and the call cap), and reports how far the verdicts moved. Each
 headline comes with an interval. Run `--runs 2` as well to see the judge's flip rate with
-nothing changed: flips at that rate are noise, not bias.
+nothing changed: flips at that rate are noise, not bias. A probe compares one rerun with the first
+run, so with more runs the card uses the flip rate between two runs.
 
 Each probe draws its random choices from the run seed and its own name, not its place in the
 list. So a probe changes the items in the same way whether it runs alone or with others, and
