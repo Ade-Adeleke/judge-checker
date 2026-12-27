@@ -30,3 +30,18 @@ uv run pytest
   Before using a public dataset, record its licence in [docs/datasets.md](docs/datasets.md); do not commit datasets,
   write a download script instead.
 - **Changelog.** Add an entry under *Unreleased* in `CHANGELOG.md` for user-visible changes.
+
+## How contributors are credited
+
+- **Everyone** with a merged pull request is thanked in the README's Contributors section and in the
+  changelog entry for their change.
+- **Authors of substantial features** can also be listed in [CITATION.cff](CITATION.cff), which GitHub's
+  "Cite this repository" button and the Zenodo DOI record use. A substantial feature is a new capability
+  for users, merged with its tests and docs: for example a new statistic, an adapter for another tool, a
+  bias probe, a report format or a CLI command.
+
+You are listed as an author only if you want to be, under the name you choose, optionally with an ORCID iD
+and affiliation. New authors are added in the next release after they agree. The maintainer comes first,
+then other authors in alphabetical order by family name. Borderline cases are the maintainer's call; if you
+think your work qualifies, just ask. Questions are welcome in
+[the discussion](https://github.com/Ade-Adeleke/judge-checker/discussions/79).

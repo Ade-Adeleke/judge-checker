@@ -6,8 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-27
+
 ### Added
 
+- `CITATION.cff` lists David M. Celekli (@davidcelekli) as an author, for the adapters, the README
+  badge and the GitHub Actions example. `CONTRIBUTING.md` says how contributors are credited.
 - The README shows the example judge's kappa and links to the command that generated the badge.
   Contributed by @tahaakkbar.
 - The README and `CITATION.cff` give judge-checker's Zenodo DOI, `10.5281/zenodo.25670838`, which always
@@ -26,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - Ordinal cards now check the full set of scores when comparing the judge with each
   leave-one-annotator-out consensus. A judge score seen only on a tied item could block
   a valid card, and a human score outside the declared range could go unnoticed.
+  Contributed by @labudoge.
 - The self-preference probe reads the model family behind a host's name. Amazon Bedrock's
   `us.anthropic.claude-...` was the family `us`, `ft:gpt-4o-mini:...` was `ft` and
   `chatgpt-4o-latest` was `chatgpt`, so a judge's own family's answers could count as another's
