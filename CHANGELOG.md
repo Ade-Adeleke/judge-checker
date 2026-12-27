@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The README shows the example judge's kappa and links to the command that generated the badge.
+  Contributed by @tahaakkbar.
 - The README and `CITATION.cff` give judge-checker's Zenodo DOI, `10.5281/zenodo.25670838`, which always
   points to the latest release.
 
