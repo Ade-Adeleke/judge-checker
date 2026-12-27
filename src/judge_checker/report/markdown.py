@@ -196,10 +196,13 @@ def _probe_lines(card: JudgeCard, level: str) -> list[str]:
             )
     k = card.consistency
     if k is not None:
+        # A probe compares one rerun with the first run, so the floor is a flip between two runs.
+        floor = k.rerun_flip_rate or k.flip_rate
+        between = " between two runs" if k.runs > 2 and k.rerun_flip_rate else ""
         lines += [
             "",
-            f"Noise floor: the flip rate with nothing changed is {_number(k.flip_rate.value)} "
-            f"({_interval(k.flip_rate)}). Probe flip rates near it may be noise, not bias.",
+            f"Noise floor: the flip rate{between} with nothing changed is {_number(floor.value)} "
+            f"({_interval(floor)}). Probe flip rates near it may be noise, not bias.",
         ]
     for r in card.probes:
         if r.headline is None:

@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The noise floor beside the bias probes no longer grows with `--runs`. It was the share of items
+  that changed in any run, but a probe compares a single rerun, so with 5 runs a judge that changes
+  10% of its verdicts could show a floor of 18.75%, and real bias read as noise. It is now the
+  share that differs between two runs, also in the card as `consistency.rerun_flip_rate`. With 2
+  runs nothing changes. Contributed by @davidcelekli.
 - The label budget now returns zero extra labels and marks the target as attainable when the
   adjusted Wald half-width already meets it before clipping. A note explains when the
   reported bootstrap half-width still exceeds the target. Contributed by @labudoge.

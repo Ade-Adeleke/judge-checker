@@ -25,7 +25,8 @@ class Consistency(BaseModel):
     """How repeatable a judge is across runs.
 
     Holds the share of items whose verdict changed between runs and Fleiss' kappa across the
-    runs, each with a confidence interval.
+    runs, each with a confidence interval. ``rerun_flip_rate`` is the chance that one rerun
+    changes a verdict; it is ``None`` on cards saved by versions without it.
 
     Examples
     --------
@@ -37,6 +38,7 @@ class Consistency(BaseModel):
     """
 
     flip_rate: Estimate
+    rerun_flip_rate: Estimate | None = None
     fleiss_kappa: Estimate
     n_items: int
     runs: int
@@ -92,10 +94,13 @@ def consistency(
 ) -> Consistency:
     """Flip rate and Fleiss' kappa across repeated verdicts on the same items.
 
-    The flip rate is the share of items with at least one disagreement between runs, with a
-    Wilson interval. Fleiss' kappa treats each run as a rater; its interval is a seeded
-    percentile bootstrap over items (``bootstrap=0`` turns it off). Items with fewer runs than
-    the most-run item are left out and counted in ``n_incomplete``.
+    The flip rate is the share of items with at least one disagreement between runs, with a Wilson
+    interval. It grows with the number of runs, so ``rerun_flip_rate`` gives the mean share of
+    items that differ between two runs, over all pairs of runs: 1 minus Fleiss's mean observed
+    agreement. With two runs, or no disagreement at all, it is the flip rate itself; otherwise its
+    interval is the same bootstrap as for kappa. Fleiss' kappa treats each run as a rater; its
+    interval is a seeded percentile bootstrap over items (``bootstrap=0`` turns it off). Items
+    with fewer runs than the most-run item are left out and counted in ``n_incomplete``.
 
     References
     ----------
@@ -119,6 +124,8 @@ def consistency(
     >>> c = consistency(v, bootstrap=0)
     >>> c.flip_rate.value, round(c.fleiss_kappa.value, 3), c.flipped_ids
     (0.5, 0.333, ['b', 'd'])
+    >>> round(c.rerun_flip_rate.value, 3)
+    0.333
     """
     if not 0.0 < level < 1.0:
         raise InputError(f"level={level!r} must be between 0 and 1, for example 0.95")
@@ -188,6 +195,22 @@ def consistency(
         n=n,
         ci_level=level,
     )
+    rerun = flip
+    if runs > 2 and n_flipped:
+        same = (counts**2).sum(axis=1) - runs  # ordered pairs of runs that agree
+        differs = 1.0 - same / (runs * (runs - 1))
+        r_low = r_high = math.nan
+        if bootstrap > 0:
+            weights = np.random.default_rng(seed).multinomial(n, np.full(n, 1.0 / n), bootstrap)
+            r_low, r_high, _ = percentile_interval(weights @ differs / n, level)
+        rerun = Estimate(
+            value=float(differs.mean()),
+            ci_low=r_low,
+            ci_high=r_high,
+            method="bootstrap" if bootstrap > 0 else "fleiss",
+            n=n,
+            ci_level=level,
+        )
     kappa = fleiss_kappa(counts)
     k_low = k_high = math.nan
     method = "fleiss"
@@ -207,6 +230,7 @@ def consistency(
             )
     return Consistency(
         flip_rate=flip,
+        rerun_flip_rate=rerun,
         fleiss_kappa=Estimate(
             value=kappa, ci_low=k_low, ci_high=k_high, method=method, n=n, ci_level=level
         ),
