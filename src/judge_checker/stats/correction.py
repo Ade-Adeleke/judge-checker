@@ -332,17 +332,20 @@ def label_budget(
 ) -> LabelBudget:
     """Return the extra calibration labels needed for a target interval half-width.
 
-    Plans with the delta-method variance (Lee et al. 2025, Eq. 15)
+    The target uses the adjusted Wald half-width (Lee et al. 2025, Eq. 8) before clipping,
+    even when a bootstrap interval is displayed. If the current half-width meets the target,
+    no extra labels are needed.
+
+    Otherwise, plan with the delta-method variance (Lee et al. 2025, Eq. 15)
     ``[p(1-p)/n + A/m0 + B/m1] / J^2`` where ``A = (1-theta)^2 q0 (1-q0)``,
     ``B = theta^2 q1 (1-q1)`` and ``J = q0 + q1 - 1``. A half-width ``h`` needs
     ``A/m0 + B/m1 <= T`` with ``T = (h J / z)^2 - p(1-p)/n``. For a fixed total the cheapest
     split is ``m0 : m1 = sqrt(A) : sqrt(B)`` (the paper's Prop. 5.2 for q near 1), giving
     ``m0 = sqrt(A)(sqrt(A)+sqrt(B))/T`` and ``m1 = sqrt(B)(sqrt(A)+sqrt(B))/T``. A class that
     already has more labels than its optimum is held fixed and the other is solved on its own.
-    The result reports the wider adjusted interval (Eq. 8), so the closed form is then topped up
-    one label at a time until that interval's half-width meets the target. This derivation is
-    the project's own; the paper gives no budget formula. If ``T <= 0`` the test set alone is
-    too noisy and more calibration labels cannot help.
+    If necessary, the plan is topped up one label at a time until the adjusted half-width
+    meets the target. This derivation is the project's own. The paper gives no budget formula.
+    If ``T <= 0``, the planner treats the test set as too noisy for calibration alone.
 
     Examples
     --------
@@ -405,6 +408,9 @@ def label_budget(
             )
         return _budget(h, extra_pass, extra_fail, attainable, combined_note, extra_test)
 
+    # A zero test budget means Eq. 8 already meets the target, even if Eq. 15 does not.
+    if extra_test == 0:
+        return finish(0, 0, True)
     if t <= 0:
         return finish(
             0,
@@ -426,9 +432,8 @@ def label_budget(
         elif need0 <= m0:
             need1 = math.ceil(b / (t - a / m0))
     extra0, extra1 = max(0, need0 - m0), max(0, need1 - m1)
-    # The closed form plans with the unadjusted variance; the interval the result reports is
-    # Eq. 8, which is slightly wider. Add labels one at a time, to the class contributing more
-    # variance, until the reported half-width meets the target.
+    # Top up the plan until Eq. 8 meets the target, adding one label at a time to the class
+    # contributing more variance.
     for _ in range(_MAX_BUDGET_STEPS):
         parts = _eq8_parts(p, n, q0, m0 + extra0, q1, m1 + extra1, level)
         if parts is not None and parts[1] <= h:
@@ -482,7 +487,7 @@ class CorrectedPassRate(BaseModel):
     warnings: list[str]
 
     def labels_needed(self, target_half_width: float) -> LabelBudget:
-        """Return the extra human labels needed for an interval half-width of at most this.
+        """Return the extra human labels needed for a target adjusted Wald half-width.
 
         See :func:`label_budget` for the derivation.
 
@@ -505,7 +510,7 @@ class CorrectedPassRate(BaseModel):
                     "test set of judge verdicts"
                 ),
             )
-        return label_budget(
+        budget = label_budget(
             self.raw_pass_rate.value,
             self.n_test,
             self.specificity.value,
@@ -515,6 +520,15 @@ class CorrectedPassRate(BaseModel):
             target_half_width,
             self.level,
         )
+        if self.corrected.method == "bootstrap" and budget.attainable and budget.extra_test == 0:
+            half = (self.corrected.ci_high - self.corrected.ci_low) / 2
+            if half > target_half_width and not math.isclose(half, target_half_width):
+                basis = "This budget uses the adjusted Wald half-width before clipping."
+                budget.note = (
+                    f"{basis} {budget.note}".rstrip()
+                    + " The reported bootstrap half-width exceeds the target."
+                )
+        return budget
 
 
 def _wilson(successes: int, n: int, method: str, level: float) -> Estimate:

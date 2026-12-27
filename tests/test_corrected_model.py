@@ -134,6 +134,23 @@ def test_labels_needed_delegates_to_label_budget() -> None:
     assert expected.attainable is True
 
 
+@pytest.mark.parametrize(
+    ("counts", "target"),
+    [((396, 4, 60, 40, 3704, 4000), 0.05), ((392, 8, 8, 392, 52, 104), 0.1)],
+)
+def test_labels_needed_explains_a_wider_bootstrap_interval(
+    counts: tuple[int, ...], target: float
+) -> None:
+    r = corrected_pass_rate(*counts, bootstrap=1000, seed=0)
+    assert (r.corrected_analytic.ci_high - r.corrected_analytic.ci_low) / 2 < target
+    assert (r.corrected.ci_high - r.corrected.ci_low) / 2 > target
+    b = r.labels_needed(target)
+    assert b.attainable and b.extra_test == b.extra_total == 0
+    assert "adjusted Wald" in b.note and "bootstrap" in b.note
+    assert corrected_pass_rate(*counts).labels_needed(target).note in b.note
+    assert "bootstrap" not in r.labels_needed(0.15).note
+
+
 def test_labels_needed_without_a_test_set_says_so() -> None:
     b = corrected_pass_rate(90, 10, 20, 80).labels_needed(0.05)
     assert b.attainable is False

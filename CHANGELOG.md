@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
 - The README and `CITATION.cff` give judge-checker's Zenodo DOI, `10.5281/zenodo.25670838`, which always
   points to the latest release.
 
+### Fixed
+
+- The label budget now returns zero extra labels and marks the target as attainable when the
+  adjusted Wald half-width already meets it before clipping. A note explains when the
+  reported bootstrap half-width still exceeds the target. Contributed by @labudoge.
+
 ## [0.5.1] - 2026-12-26
 
 ### Added

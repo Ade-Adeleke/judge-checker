@@ -71,6 +71,21 @@ def test_budget_nothing_needed_when_already_narrow() -> None:
     assert b.attainable is True
 
 
+@pytest.mark.parametrize(("n", "half"), [(399, 0.0499761560), (400, 0.0499146519)])
+def test_budget_when_only_the_adjusted_interval_meets_the_target(n: int, half: float) -> None:
+    # 1980 of 2000 correct in each calibration class and 200 test passes.
+    # The planning variance left for calibration is negative at 399 items and positive at 400.
+    args = (200 / n, n, 0.99, 2000, 0.99, 2000)
+    assert eq8_half_width(*args) == pytest.approx(half)
+    assert half < 0.05 < planning_half_width(*args)
+
+    b = label_budget(*args, target_half_width=0.05)
+    assert b.extra_test == 0
+    assert b.attainable is True
+    assert (b.extra_pass, b.extra_fail, b.extra_total) == (0, 0, 0)
+    assert "target is met" in b.note
+
+
 def test_budget_property_applying_labels_meets_target() -> None:
     rng = np.random.default_rng(5)
     checked = 0

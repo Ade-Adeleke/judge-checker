@@ -58,24 +58,27 @@ result reports that rate with a Wilson interval and says so; it is not a correct
 
 ## Label budget
 
-`result.labels_needed(h)` returns how many more human-pass and human-fail items bring the
-half-width of the reported interval to at most `h`. This derivation is the project's own (the
-paper gives the optimal split only for sensitivity and specificity near 1, its Prop. 5.2, and
-no budget).
+With a separate test set, `result.labels_needed(h)` estimates how many more human-pass and
+human-fail items bring the adjusted Wald half-width (Eq. 8) to at most `h`. It uses the
+half-width before clipping the endpoints to [0, 1], even when a bootstrap interval is
+displayed. If the current half-width already meets the target, the budget is zero and
+`attainable` is true.
+
+Otherwise the planner starts with the unadjusted variance (Eq. 15). This derivation is the
+project's own (the paper gives the optimal split only for sensitivity and specificity near 1,
+its Prop. 5.2, and no budget).
 
 Write `A = (1-theta)^2 q0 (1-q0)`, `B = theta^2 q1 (1-q1)`, `J = q0 + q1 - 1`. A half-width `h`
 needs `A/m0 + B/m1 <= T` where `T = (h J / z)^2 - p(1-p)/n`.
 
-- If `T <= 0`, test-set noise alone exceeds `h`: more calibration labels cannot help, so score
-  more test items (`attainable` is false).
+- If `T <= 0`, the planner treats the test set as too noisy for calibration alone
+  (`attainable` is false).
 - Otherwise the cheapest total is split `m0 : m1 = sqrt(A) : sqrt(B)`, giving
   `m0 = sqrt(A)(sqrt(A)+sqrt(B))/T` and `m1 = sqrt(B)(sqrt(A)+sqrt(B))/T`, rounded up. A class
   that already has more labels than this is held fixed and the other is solved on its own.
-- That closed form plans with the unadjusted variance, but the interval a result reports is the
-  slightly wider adjusted one (Eq. 8). So the closed form is only the starting point: labels are
-  then added one at a time, to the class contributing more variance, until the reported
-  interval's half-width is at most `h`. This also covers sensitivity or specificity measured as
-  exactly 1 or 0, where the unadjusted variance is zero but the adjusted one is not.
+- If the adjusted half-width still exceeds `h`, labels are added one at a time to the class
+  contributing more variance until the target is met. This also covers sensitivity or specificity
+  measured as exactly 1 or 0, where only the adjusted variance is positive.
 - With no separate test set there is nothing to correct and no budget; `attainable` is false
   and the note says to give a separate test set.
 
