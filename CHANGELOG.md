@@ -21,6 +21,12 @@ All notable changes to this project are documented here. The format follows
 - The label budget now returns zero extra labels and marks the target as attainable when the
   adjusted Wald half-width already meets it before clipping. A note explains when the
   reported bootstrap half-width still exceeds the target. Contributed by @labudoge.
+- An ordinal judge's reply keeps its minus sign when `levels` start below 0: "Score: -1" on
+  `levels: [-1, 1]` was read as 1, the best score instead of the worst. "Score: 3-4" is now
+  unreadable (asked once more, then the run stops); before, the range was dropped and a number in
+  an earlier line, such as "2 factual errors", became the score. Verdicts already in the cache keep
+  the label they were read with, so give such judges `--no-cache` or a new `--cache-dir`.
+  Contributed by @davidcelekli.
 
 ## [0.5.1] - 2026-12-26
 

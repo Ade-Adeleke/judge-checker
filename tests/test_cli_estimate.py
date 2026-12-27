@@ -286,3 +286,37 @@ def test_estimate_badge_matches_the_saved_card(tmp_path: Path, fake: Fake) -> No
     saved = runner.invoke(app, ["report", str(out / "card.json"), "--format", "badge"])
     assert saved.stdout == (out / "badge.json").read_text()
     assert json.loads(saved.stdout)["label"] == "judge kappa"
+
+
+def test_validate_judge_keeps_the_sign_of_negative_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A judge that always agrees with the humans, 20 items at each of -1, 0 and 1. Reading its -1
+    # as 1 gives a mean squared difference of 20 * 4 / 60 = 4/3, exactly what chance gives
+    # (1/3 * 2/3 + 2/3 * 5/3 = 4/3), so weighted kappa would be 0 instead of 1.
+    def completion(**kwargs: Any) -> Any:
+        return {"choices": [{"message": {"content": kwargs["messages"][0]["content"]}}]}
+
+    monkeypatch.setattr(llm, "_default_completion", lambda: completion)
+    labels = tmp_path / "labels.jsonl"
+    rows = [
+        {"id": f"{score}/{n}", "output": str(score), "human_label": score}
+        for score in (-1, 0, 1)
+        for n in range(20)
+    ]
+    labels.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    judge = tmp_path / "judge.yaml"
+    judge.write_text(
+        "id: echo\nmodel: fake-model\nkind: ordinal\nlevels: [-1, 1]\n"
+        'prompt: "Score: {{output}}"\n',
+        encoding="utf-8",
+    )
+    result = runner.invoke(
+        app,
+        ["validate", "--labels", str(labels), "--judge", str(judge), "--no-cache",
+         "--format", "json", "--fail-under-kappa", "0.6"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    agreement = json.loads(result.stdout)["agreement"]
+    assert agreement["confusion"] == [[20, 0, 0], [0, 20, 0], [0, 0, 20]]
+    assert agreement["weighted_kappa"]["value"] == pytest.approx(1.0)

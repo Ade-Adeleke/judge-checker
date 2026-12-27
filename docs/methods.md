@@ -208,7 +208,11 @@ error, never a guess.
   a verdict.
 - Ordinal: rubric text is removed first (ranges such as 1-5 and 1 to 5, "/5", "out of 5", legends
   such as "1 = poor", ordinals such as "2nd"); exactly one whole number must remain, inside
-  `levels`. Two candidate scores ("a 2 or 3") are rejected.
+  `levels`. Two candidate scores ("a 2 or 3") are rejected, and so is a range given as the score
+  ("Score: 3-4", "I'd give it a 3-4", or a line that is only "3-4"), unless it is the whole scale.
+- Ordinal, when `levels` start below 0: a minus sign touching the number counts ("-1", "minus 1").
+  "Score - 1" is 1, since the dash there separates; "- 1" and "Score-1" could be either and are
+  rejected. On other scales a minus sign is ignored.
 - Nominal: exactly one of `labels`, matched as a whole word, case-insensitively.
 - Pairwise: a capital A or B standing alone (so the article "a" is not a vote), a line that is
   only a, b or tie, or the words tie, tied or draw.

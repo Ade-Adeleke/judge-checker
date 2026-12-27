@@ -134,3 +134,100 @@ def test_sentence_ends_for_pairwise_and_nominal() -> None:
     for text, kind in [("Good. This is not A", "pairwise"), ("Hm. Never Safe", "nominal")]:
         with pytest.raises(ReplyError, match="negat"):
             parse_reply(text, kind=kind, labels=labels)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Score: -1", -1),
+        ("**-1**", -1),
+        ("(-1)", -1),
+        ("Score -1", -1),
+        ("Score: \u22121", -1),  # a typographic minus
+        ("Score: \u20131", -1),  # an en dash
+        ("Score: minus 1", -1),
+        ("Score: negative 1", -1),
+        ("Score (-1 to 1): -1", -1),
+        ("-1\n(-1 = bad, 0 = neutral, 1 = good)", -1),
+        ("-1\nScore range: -1 to 1", -1),
+        ("Score: 1", 1),
+        ("Score: +1", 1),
+        ("Score - 1", 1),  # the dash separates
+        ("Score (-1 to 1): 1", 1),
+        ("Score (1 to -1): 1", 1),
+        ("1\nRating (-1 to 1)", 1),
+        ("Score: 0/1", 0),
+    ],
+)
+def test_ordinal_reads_a_minus_sign_when_the_scale_has_one(text: str, expected: int) -> None:
+    assert parse_reply(text, kind="ordinal", levels=(-1, 1)) == expected
+
+
+def test_ordinal_dash_after_a_digit_is_a_range() -> None:
+    with pytest.raises(ReplyError, match="range"):
+        parse_reply("There is 1 error.\n0-1", kind="ordinal", levels=(-1, 1))
+
+
+@pytest.mark.parametrize("text", ["- 1", "Score: - 1", "Score-1", "Score \u20141"])
+def test_ordinal_unclear_minus_is_an_error(text: str) -> None:
+    with pytest.raises(ReplyError, match="minus"):
+        parse_reply(text, kind="ordinal", levels=(-1, 1))
+
+
+def test_ordinal_error_shows_the_minus_sign() -> None:
+    with pytest.raises(ReplyError, match="score -2 is out of range -1 to 1"):
+        parse_reply("Score: -2", kind="ordinal", levels=(-1, 1))
+
+
+@pytest.mark.parametrize("text", ["Score - 4", "Score: -4", "- 4", "Score-4", "Score: \u22124"])
+def test_ordinal_dash_is_not_a_minus_on_a_scale_without_one(text: str) -> None:
+    assert parse_reply(text, kind="ordinal", levels=(1, 5)) == 4
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Score: 3-4",
+        "3-4",
+        "**Rating: 3\u20134**",
+        "Score (1-5): 3 to 4",
+        "The score is 3-4/5",
+        "Grade: between 3 to 4",
+        "Final answer: 3-4",
+        "I'd give it a 3-4.",
+        "I would rate this 3-4 out of 5",
+        "Score: 3-4, as sources are missing",
+        "Score 3-4",
+        "My final rating is 3-4",
+        "I'd give this response a score of 3-4 because it lacks sources.",
+    ],
+)
+def test_ordinal_range_as_the_score_is_an_error(line: str) -> None:
+    with pytest.raises(ReplyError, match="range"):
+        parse_reply(f"The answer has 2 factual errors.\n{line}", kind="ordinal", levels=(1, 5))
+
+
+def test_ordinal_range_below_zero_is_an_error() -> None:
+    with pytest.raises(ReplyError, match="range"):
+        parse_reply("There is 1 error.\nScore: -1 to 0", kind="ordinal", levels=(-1, 1))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "There are 2-3 minor errors.",
+        "Score range: 1-5",
+        "Rating: 5 to 1, best to worst",
+        "Paragraphs 2 to 3 give no source.",
+        "The error rate is 2-3%.",
+        "(A score of 4-5 means minor issues)",
+        "Confidence: 80-90",
+        "Confidence in this score: 80-90%",
+        "Score 4-5: minor issues only.",
+        "A rating between 4-5 means minor issues.",
+        "I give this because points 2-3 are well made.",
+        "I would rate the sourcing in paragraphs 2-3 as weak.",
+    ],
+)
+def test_ordinal_other_ranges_after_the_score_are_ignored(line: str) -> None:
+    assert parse_reply(f"Score: 4\n{line}", kind="ordinal", levels=(1, 5)) == 4
