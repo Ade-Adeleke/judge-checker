@@ -21,6 +21,11 @@ All notable changes to this project are documented here. The format follows
 - The label budget now returns zero extra labels and marks the target as attainable when the
   adjusted Wald half-width already meets it before clipping. A note explains when the
   reported bootstrap half-width still exceeds the target. Contributed by @labudoge.
+- The self-preference probe reads the model family behind a host's name. Amazon Bedrock's
+  `us.anthropic.claude-...` was the family `us`, `ft:gpt-4o-mini:...` was `ft` and
+  `chatgpt-4o-latest` was `chatgpt`, so a judge's own family's answers could count as another's
+  and hide its bias. They are now `claude`, `gpt` and `gpt`. A gap on such names can change; use
+  `--judge-family claude`, not `anthropic`, for Bedrock's Claude. Contributed by @davidcelekli.
 
 ## [0.5.1] - 2026-12-26
 

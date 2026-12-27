@@ -27,9 +27,25 @@ __all__ = ["SelfPreferenceProbe", "family"]
 _SMALL_GROUP = 20
 _MAX_EXAMPLES = 5
 
+# What a host adds in front of a model name: "ft:" (OpenAI fine-tuning), an Amazon Bedrock region
+# and vendor, or "databricks-". A vendor is listed only if the same models go by the name after it
+# elsewhere, so mistral.mixtral-8x7b and deepseek.r1 keep theirs.
+_HOST_PREFIX = re.compile(
+    r"^(?:ft:)?"
+    r"(?:(?:us|us-gov|eu|apac|au|ca|in|jp|global)\.(?=[a-z0-9]+\.))?"
+    r"(?:(?:ai21|amazon|anthropic|cohere|google|meta|moonshot|moonshotai|nvidia|openai|writer|xai"
+    r"|zai)\.|databricks-)?"
+    r"(?=[a-z])"
+)
+_ALIASES = {"chatgpt": "gpt", "meta-llama": "llama"}
+
 
 def family(model: str) -> str:
     """Return a model's family: lower-cased, provider prefix dropped, leading letters only.
+
+    The provider prefix is everything up to the last ``/``, then a known fine-tuning, region or
+    vendor prefix. ``chatgpt`` is ``gpt`` and ``meta-llama`` is ``llama``. Any other name gives
+    its leading letters, so ``o3-mini`` is ``o``, not ``gpt``.
 
     Raises
     ------
@@ -40,15 +56,17 @@ def family(model: str) -> str:
     --------
     >>> family("openai/gpt-4o-mini"), family("claude-3-5-sonnet")
     ('gpt', 'claude')
+    >>> family("bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"), family("chatgpt-4o-latest")
+    ('claude', 'gpt')
     """
-    name = str(model).strip().lower().rsplit("/", 1)[-1]
-    match = re.match(r"[a-z]+", name)
+    name = _HOST_PREFIX.sub("", str(model).strip().lower().rsplit("/", 1)[-1])
+    match = re.match(r"meta-llama|[a-z]+", name)
     if match is None:
         raise InputError(
             f"cannot tell the model family of {model!r}: it should start with letters such as "
             "gpt or claude; set the family yourself (command line: --judge-family)"
         )
-    return match.group(0)
+    return _ALIASES.get(match.group(0), match.group(0))
 
 
 def _gap_estimate(
