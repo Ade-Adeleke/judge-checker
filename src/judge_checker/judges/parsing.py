@@ -22,13 +22,26 @@ _NEGATION_WINDOW = 3  # a negator this many words before a verdict makes it ambi
 # One full stop, "!" or "?" before a capitalised word; not an ellipsis or an initial ("e.g.").
 _SENTENCE_END = r"(?<![.!?])(?<!\b[A-Za-z])[.!?](?=[\"')\]*_]*\s+[\"'(\[*_]*[A-Z])"
 _TOKEN = re.compile(rf"[A-Za-z]+|\d+(?:\.\d+)?|{_SENTENCE_END}")
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_NUMBER = re.compile(r"\u2212?\d+(?:\.\d+)?")
+# On a scale that goes below 0, a minus sign touching its number ("Score: -1", "minus 1") is
+# rewritten as U+2212. A dash after a digit is a range, and "Score - 1" is a separator.
+_MINUS = re.compile(r"(?:(?<![\w)])[-\u2013]|\b(?:minus|negative)\s+)(?=\d)")
+_UNCLEAR_MINUS = re.compile(  # "- 1" may be a list item, "Score: - 1" and "Score-1" a minus
+    r"(?:(?:^|[^\w\s])\s*[-\u2013\u2014\u2212]\s+|[a-z)][-\u2013\u2212]|\u2014)(?=\d)"
+)
+_RANGE = re.compile(r"(\u2212?\d+)\s*(?:-|\u2013|\u2014|to)\s*(\u2212?\d+)")  # 1-5, 1 to 5
+_SPLIT = "splitscore"  # stands for a range that is not the whole scale
+_SPLIT_SCORE = re.compile(  # "Score: 3-4", "I'd give it a 3-4"; not "Score 4-5: minor issues"
+    r"^\W*(?:(?:the|my|final|overall)\W+)*(?:score|rating|grade)\W*"
+    rf"(?:(?:[:=]|is\b)\W*(?:between\W+)?{_SPLIT}|{_SPLIT}\W*$)"
+    r"|\bi(?:['\u2019]d|\s+would)?\s+(?:give|rate)\b"
+    rf"(?:\W|\b(?:it|this|the|answer|response|an?|score|rating|of)\b)*\b{_SPLIT}"
+)
 _BARE = re.compile(
     r"^(?:(?:final\s+)?(?:verdict|answer|result|label|decision|judgement|judgment|grade)"
     r"\s*[:=-]\s*)?([a-z0-9]+)$"
 )
 _RUBRIC = (
-    re.compile(r"\d+\s*(?:-|\u2013|\u2014|to)\s*\d+"),  # ranges: 1-5, 1 to 5
     re.compile(r"(?:out\s+)?of\s+\d+"),  # out of 5, 4 of 5
     re.compile(r"/\s*\d+"),  # 4/5
     re.compile(r"\d+\s*="),  # legends: 1 = poor
@@ -105,12 +118,24 @@ def _binary(text: str) -> int:
 def _ordinal(text: str, levels: tuple[int, int] | None) -> int:
     if levels is None:
         raise InputError("an ordinal judge needs levels, for example levels: [1, 5]")
+
+    def whole_scale(match: re.Match[str]) -> str:
+        ends = sorted(int(end.replace("\u2212", "-")) for end in match.groups())
+        return " " if ends == list(levels) else f" {_SPLIT} "
+
     for line in reversed(_lines(text)):
         cleaned = line.lower()
+        signed = levels[0] < 0
+        cleaned = _MINUS.sub("\u2212", cleaned) if signed else cleaned.replace("\u2212", " ")
+        cleaned = _RANGE.sub(whole_scale, cleaned)
         for pattern in _RUBRIC:
             cleaned = pattern.sub(" ", cleaned)
-        numbers = _NUMBER.findall(cleaned)
+        if signed and _UNCLEAR_MINUS.search(cleaned):
+            raise ReplyError(f"the score may or may not have a minus sign: {_quote(text)}")
+        numbers = [number.replace("\u2212", "-") for number in _NUMBER.findall(cleaned)]
         if not numbers:
+            if _SPLIT_SCORE.search(cleaned) or _bare(cleaned) == _SPLIT:
+                raise ReplyError(f"the score is a range, not one number: {_quote(text)}")
             continue
         if len(numbers) > 1:
             raise ReplyError(
@@ -186,11 +211,12 @@ def parse_reply(
     ignored. Binary: a line with pass/fail (or passes, failed...), or a line that is only
     yes/no, true/false or 1/0 (optionally after "Verdict:", "Answer:" and similar). Ordinal:
     the one whole number left after rubric text (1-5, 1 to 5, /5, out of 5, 1 = poor, 2nd) is
-    removed; it must lie in ``levels``. Nominal: one of ``labels``. Pairwise: a capital A or B,
-    or tie/draw. A verdict line that names more than one verdict, or has a negator ("not",
-    "no", "never", "cannot", "without", "hardly") up to three words before the verdict in the
-    same sentence, is an error. With ``pattern``, the first capture group of a case-insensitive
-    search of the whole reply is read by the same rules.
+    removed; it must lie in ``levels``, and has a minus sign only if ``levels`` start below 0. A
+    range given as the score ("Score: 3-4") is an error. Nominal: one of ``labels``. Pairwise: a
+    capital A or B, or tie/draw. A verdict line that names more than one verdict, or has a
+    negator ("not", "no", "never", "cannot", "without", "hardly") up to three words before the
+    verdict in the same sentence, is an error. With ``pattern``, the first capture group of a
+    case-insensitive search of the whole reply is read by the same rules.
 
     Raises
     ------
@@ -205,6 +231,8 @@ def parse_reply(
     1
     >>> parse_reply("Score: 4/5", kind="ordinal", levels=(1, 5))
     4
+    >>> parse_reply("Score: -1", kind="ordinal", levels=(-1, 1))
+    -1
     """
     if pattern is not None:
         try:

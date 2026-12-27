@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An ordinal judge's reply keeps its minus sign when `levels` start below 0: "Score: -1" on
+  `levels: [-1, 1]` was read as 1, the best score instead of the worst. "Score: 3-4" is now
+  unreadable (asked once more, then the run stops); before, the range was dropped and a number in
+  an earlier line, such as "2 factual errors", became the score. Verdicts already in the cache keep
+  the label they were read with, so give such judges `--no-cache` or a new `--cache-dir`.
+  Contributed by @davidcelekli.
+
 ## [0.5.2] - 2026-12-27
 
 ### Added
