@@ -247,6 +247,7 @@ def test_ordinal_other_ranges_after_the_score_are_ignored(line: str) -> None:
         "Overall: 3 to 4.",
         "Overall (1-5): 3-4 out of 5 stars",
         "Overall: 3-4 (2 errors), weak sources",
+        "Overall: 3-4 (2 errors) with weak sources",
         "Overall: 3-4, as sources are missing",
         "Overall: **3-4** because of 2 errors",
         "Overall: 3-4 - 2 errors",
@@ -261,6 +262,8 @@ def test_ordinal_other_ranges_after_the_score_are_ignored(line: str) -> None:
         "I\u2019d say between 3 to 4 stars",
         "I'd give it around 3-4, with 2 errors",
         "I'd give it a 3-4 for 2 reasons",
+        "I'd give it a 3-4 on balance",
+        "I'd rate this 3-4, with 2 errors",
         "There are 2 bugs, so I'd give it a 3-4 overall",
         "**3-4** stars (2 errors)",
         "3-4 (2 errors)",
@@ -275,7 +278,8 @@ def test_ordinal_range_as_the_score_in_other_words_is_an_error(line: str) -> Non
 
 
 @pytest.mark.parametrize(
-    "line", ["Score: 3.5-4", "Score: 3-4.5", "Overall: 3.5 to 4", "I'd say 3-4.5", "3.5-4 stars"]
+    "line",
+    ["Score: 3.5-4", "Score: 3.25-4", "Score: 3-4.5", "Overall: 3.5 to 4", "I'd say 3-4.5"],
 )
 def test_ordinal_decimal_range_is_an_error(line: str) -> None:
     with pytest.raises(ReplyError, match="several numbers"):
@@ -289,6 +293,7 @@ def test_ordinal_decimal_range_is_an_error(line: str) -> None:
         "Overall, the answer has 2-3 errors.",
         "Overall 4-5: minor issues only.",
         "Overall confidence: 80-90",
+        "Errors overall: 2-3",
         "Overall: 1-5",
         "So 2-3 errors remain.",
         "So, 2-3% of it is wrong.",
@@ -324,6 +329,7 @@ def test_ordinal_other_ranges_in_similar_words_are_ignored(line: str) -> None:
         ("Score: 4 (range 3-4)", 4),
         ("I'd say 4, as 2-3 claims are weak", 4),
         ("I'd give it a 4, though I give 2-3 examples of errors below", 4),
+        ("I give 2-3 examples below, but the score is 4", 4),
         ("Overall: 3-4\nScore: 3", 3),  # the last line with a score counts
     ],
 )
