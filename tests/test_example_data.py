@@ -137,6 +137,13 @@ def test_corrected_example_is_deterministic_and_close() -> None:
     assert set(test[0]) == {"id", "judge_label"}
 
 
+def test_generated_examples_use_lf_line_endings(tmp_path: Path) -> None:
+    script = load_script()
+    assert script.main(["--kind", "binary", "--out", str(tmp_path)]) == 0
+    for name in ("labels.jsonl", "verdicts.jsonl"):
+        assert b"\r\n" not in (tmp_path / name).read_bytes()
+
+
 def test_corrected_files_match_the_generator(tmp_path: Path) -> None:
     script = load_script()
     assert script.main(["--kind", "corrected", "--out", str(tmp_path)]) == 0
