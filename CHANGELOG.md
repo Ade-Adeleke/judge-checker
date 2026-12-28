@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A GitHub Action: `uses: Ade-Adeleke/judge-checker@v0.6.0` checks saved verdicts or runs a live
+  judge, fails the run when kappa is below `fail-under-kappa`, and shows and uploads the judge card
+  either way. It installs the versions in this repository's `uv.lock`.
+
 ### Changed
 
 - The example GitHub Actions workflow and the README install judge-checker from your project's
