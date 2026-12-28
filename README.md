@@ -222,15 +222,25 @@ Same inputs and seed give byte-identical cards.
 
 ### In CI
 
+Add judge-checker to your project's development dependencies, and commit `pyproject.toml` and
+`uv.lock`. The lock file pins judge-checker and every package it uses, so a new release cannot
+change your gate until you update it:
+
+```bash
+uv add --dev judge-checker     # "judge-checker[llm]" to run a live judge
+```
+
 ```yaml
+- run: uv sync --locked --only-dev
 - run: >
-    judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
+    uv run --no-sync judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
     --out judge-card --format json,md --fail-under-kappa 0.6
 ```
 
 [examples/github-action.yml](examples/github-action.yml) is a complete GitHub Actions workflow to
 copy: it fails the run when the gate fails, uploads the card either way and keeps a README badge
-up to date. It reads saved verdicts, so it needs no API key, and it says how to run a live judge.
+up to date. It reads saved verdicts, so it needs no API key, and it says how to run a live judge
+and what to change if you don't use uv.
 
 ### README badge
 

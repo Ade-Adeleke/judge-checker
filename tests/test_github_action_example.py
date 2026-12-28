@@ -32,6 +32,10 @@ def test_validate_step(
     steps = {s.get("name"): s for s in workflow["jobs"]["validate"]["steps"]}
     command = steps["Validate the judge"]["run"]
     assert "--fail-under-kappa 0.6" in command and "--labels labels.jsonl" in command
+    # The step runs in the user's uv project; here, the judge-checker under test is on the PATH.
+    prefix = "uv run --no-sync judge-checker "
+    assert command.startswith(prefix)
+    command = command.removeprefix("uv run --no-sync ")
     command = command.replace("--fail-under-kappa 0.6", f"--fail-under-kappa {threshold}")
     command = command.replace("--labels labels.jsonl", f"--labels {labels}")
     for name in ("labels.jsonl", "verdicts.jsonl"):

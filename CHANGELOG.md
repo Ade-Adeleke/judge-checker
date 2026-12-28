@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The example GitHub Actions workflow and the README install judge-checker from your project's
+  development dependencies (`uv add --dev judge-checker`). `uv.lock` then pins the packages it uses
+  too; before, only judge-checker itself was pinned. Workflows you already copied keep working.
+
 ### Fixed
 
 - The example-data tests now pass on Windows with both `core.autocrlf=true` and

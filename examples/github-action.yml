@@ -1,5 +1,9 @@
-# Check a judge in CI. Copy to .github/workflows/judge.yml and change the two .jsonl paths and
-# the threshold. It reads verdicts already in your repository, so it needs no API key.
+# Check a judge in CI. It reads verdicts already in your repository, so it needs no API key.
+#
+# 1. Add judge-checker to your uv project, then commit pyproject.toml and uv.lock:
+#      uv add --dev judge-checker
+#    (No uv project, or one that supports Python below 3.11? See the end of this file.)
+# 2. Copy this file to .github/workflows/judge.yml and change the two .jsonl paths and the threshold.
 #
 # A failed gate (exit code 1) fails the run, but the card is still uploaded and the badge still
 # turns red. Bad input (exit code 2) fails the run and leaves the last badge as it was.
@@ -36,11 +40,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-      # Pin the version you tested with, so a new release cannot change your gate unannounced.
-      - run: uv tool install "judge-checker==0.5.3"
+      # Installs the versions in uv.lock, so a new release cannot change your gate unannounced.
+      - run: uv sync --locked --only-dev
       - name: Validate the judge
         run: >
-          judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
+          uv run --no-sync judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
           --out "$RUNNER_TEMP/judge-card" --format json,md,badge --fail-under-kappa 0.6
       - uses: actions/upload-artifact@v7
         id: card
@@ -84,7 +88,7 @@ jobs:
           git push origin judge-badge
 
 # To run a live judge instead of reading saved verdicts:
-# 1. Install the llm extra: "judge-checker[llm]==0.5.3".
+# 1. Install the llm extra: uv add --dev "judge-checker[llm]"
 # 2. Replace --verdicts verdicts.jsonl with --judge judge.yaml --max-calls 500 (your spending cap).
 # 3. Add the key as a repository secret and pass it to the "Validate the judge" step only:
 #      env:
@@ -93,3 +97,8 @@ jobs:
 #      if: ${{ !github.event.pull_request.head.repo.fork }}
 #    Do not switch to pull_request_target to get around that: it would hand your key to code from
 #    the fork.
+#
+# Without a uv project, or if your project supports Python below 3.11:
+# 1. Replace "uv sync --locked --only-dev" with: uv tool install "judge-checker==0.5.3"
+#    (or "judge-checker[llm]==0.5.3"). This pins judge-checker, but not the packages it uses.
+# 2. Remove "uv run --no-sync" from the "Validate the judge" step.
