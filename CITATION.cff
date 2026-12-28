@@ -15,7 +15,7 @@ authors:
     family-names: Celekli
   - given-names: 朗宁
     family-names: 张
-version: "0.5.3"
+version: "0.6.0"
 doi: 10.5281/zenodo.25670838
 date-released: "2026-12-28"
 license: Apache-2.0

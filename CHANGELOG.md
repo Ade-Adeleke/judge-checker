@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 - A GitHub Action: `uses: Ade-Adeleke/judge-checker@v0.6.0` checks saved verdicts or runs a live

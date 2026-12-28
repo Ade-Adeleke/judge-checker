@@ -15,7 +15,7 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 @pytest.mark.skipif(
     sys.platform == "win32",
-    reason="runs the workflow command with bash, which the Windows CI runner does not provide",
+    reason="needs Bash, which Windows may not have",
 )
 @pytest.mark.parametrize(
     ("threshold", "labels", "code", "colour"),
