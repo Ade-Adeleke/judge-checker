@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-28
+
 ### Added
 
 - The contributor guide explains how to agree on a design, prepare an AI-assisted
