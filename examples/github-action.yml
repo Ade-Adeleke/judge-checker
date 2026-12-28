@@ -37,7 +37,7 @@ jobs:
         with:
           enable-cache: false
       # Pin the version you tested with, so a new release cannot change your gate unannounced.
-      - run: uv tool install "judge-checker==0.5.2"
+      - run: uv tool install "judge-checker==0.5.3"
       - name: Validate the judge
         run: >
           judge-checker validate --labels labels.jsonl --verdicts verdicts.jsonl
@@ -84,7 +84,7 @@ jobs:
           git push origin judge-badge
 
 # To run a live judge instead of reading saved verdicts:
-# 1. Install the llm extra: "judge-checker[llm]==0.5.2".
+# 1. Install the llm extra: "judge-checker[llm]==0.5.3".
 # 2. Replace --verdicts verdicts.jsonl with --judge judge.yaml --max-calls 500 (your spending cap).
 # 3. Add the key as a repository secret and pass it to the "Validate the judge" step only:
 #      env:

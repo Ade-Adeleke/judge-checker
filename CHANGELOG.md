@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-28
+
 ### Added
 
 - The contributor guide explains how to agree on a design, prepare an AI-assisted
   contribution and check what reviewers expect. Contributed by @tahaakkbar.
+- `CITATION.cff` lists 张朗宁 (@Boulea7) as an author, for pass@k and pass^k on agent trials and for
+  rendering saved cards as Markdown or HTML.
 
 ### Fixed
 
