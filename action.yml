@@ -1,0 +1,89 @@
+name: judge-checker
+description: Check an LLM judge against human labels, and fail the run when they agree too little.
+author: Moshood Adekunjo
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  labels:
+    description: Human labels (.jsonl or .csv).
+    required: true
+  verdicts:
+    description: The judge's saved verdicts (.jsonl or .csv). Give this or judge.
+    default: ""
+  judge:
+    description: A judge.yaml to run as a live LLM judge. Give this or verdicts. Needs max-calls.
+    default: ""
+  max-calls:
+    description: The most model calls a live judge may make. Required with judge.
+    default: ""
+  fail-under-kappa:
+    description: Fail when kappa is below this (weighted kappa on an ordinal scale).
+    default: ""
+  args:
+    description: >-
+      More options for "judge-checker validate", such as "--scale ordinal --levels 1-5". Split on
+      spaces and new lines; quotes have no effect.
+    default: ""
+  artifact-name:
+    description: >-
+      Name of the uploaded judge card. Give each use its own name if one workflow run uses the
+      action more than once. Set it to "" to upload nothing.
+    default: judge-card
+
+outputs:
+  kappa:
+    description: The kappa that fail-under-kappa checks, or empty when it is undefined.
+    value: ${{ steps.validate.outputs.kappa }}
+  card-dir:
+    description: Directory with card.json, card.md and badge.json.
+    value: ${{ steps.validate.outputs.card-dir }}
+  exit-code:
+    description: 0 when it passed, 1 when a gate failed, 2 for bad input or a judge error.
+    value: ${{ steps.validate.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        enable-cache: false
+    # The versions in this repository's uv.lock, in an environment of its own.
+    - name: Install judge-checker
+      shell: bash
+      env:
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/judge-checker-venv
+        JC_JUDGE: ${{ inputs.judge }}
+      run: |
+        uv sync --project "$GITHUB_ACTION_PATH" --locked --python 3.13 ${JC_JUDGE:+--extra llm}
+    - name: Validate the judge
+      id: validate
+      shell: bash
+      env:
+        JC_BIN: ${{ runner.temp }}/judge-checker-venv/bin
+        JC_LABELS: ${{ inputs.labels }}
+        JC_VERDICTS: ${{ inputs.verdicts }}
+        JC_JUDGE: ${{ inputs.judge }}
+        JC_MAX_CALLS: ${{ inputs.max-calls }}
+        JC_FAIL_UNDER_KAPPA: ${{ inputs.fail-under-kappa }}
+        JC_ARGS: ${{ inputs.args }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/run_action.sh"
+    - uses: actions/upload-artifact@v7
+      if: ${{ inputs.artifact-name != '' }}
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.validate.outputs.card-dir }}
+        if-no-files-found: ignore
+    # Last, so that a failed gate still uploads its card.
+    - name: Report the result
+      shell: bash
+      env:
+        JC_CODE: ${{ steps.validate.outputs.exit-code }}
+      run: |
+        case "$JC_CODE" in
+          0) ;;
+          1) echo "::error title=judge-checker::A gate failed. The judge card is in the run summary." ;;
+          *) echo "::error title=judge-checker::The judge was not checked. See the \"Validate the judge\" step." ;;
+        esac
+        exit "$JC_CODE"

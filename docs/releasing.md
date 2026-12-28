@@ -11,6 +11,7 @@ tests the result.
 2. In `CHANGELOG.md`, change `## [<version>] - unreleased` to the release date. In
    `CITATION.cff`, set `version` to the new version and `date-released` to the same date.
    Commit both.
+   Set the version in the README's `uses: Ade-Adeleke/judge-checker@v<version>` lines too.
 3. On a clean checkout of `main`, run the release check with `--release`:
 
    ```bash
@@ -50,6 +51,8 @@ Publishing uses PyPI trusted publishing, so no API token is stored anywhere.
    `scripts/release_check.py --release`, checks the tag matches the package version, builds the
    wheel and sdist, and uploads them to PyPI. If the `pypi` environment has required reviewers,
    it waits for one to approve first. Nothing is uploaded by a push or a tag alone.
+   To list the release on GitHub Marketplace, tick "Publish this Action to the GitHub Marketplace"
+   on the release page. The tag is also the version of the action (`action.yml`).
 6. A published version cannot be replaced; it can be yanked. Install the new version from PyPI
    in a new virtual environment and run
    `judge-checker --version` and the quick start from the README.

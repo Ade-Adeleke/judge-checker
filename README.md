@@ -17,8 +17,8 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 > and Markdown), and `judge-checker report` turns a saved card into a printable HTML page
 > (`pip install "judge-checker[html]"`). Adapters read the judges you already run in Promptfoo,
 > Inspect, DeepEval and MLflow (`judge_checker.adapters`). For agents, `judge-checker reliability`
-> reports pass@k and pass^k from repeated trials. `--format badge` gives a README badge, and an
-> example GitHub Actions workflow gates pull requests on the judge. See the
+> reports pass@k and pass^k from repeated trials. `--format badge` gives a README badge, and a
+> [GitHub Action](#github-action) gates pull requests on the judge. See the
 > [roadmap](https://github.com/Ade-Adeleke/judge-checker/issues/40).
 
 ## Quick start
@@ -220,7 +220,49 @@ Exit codes: `0` ok, `1` a gate failed (the card is still written), `2` bad input
 `judge-checker --version` prints the installed version.
 Same inputs and seed give byte-identical cards.
 
-### In CI
+### GitHub Action
+
+From 0.6.0, one step checks the judge on every pull request:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: Ade-Adeleke/judge-checker@v0.6.0
+  with:
+    labels: labels.jsonl
+    verdicts: verdicts.jsonl
+    fail-under-kappa: 0.6
+```
+
+It fails the run when kappa is below the threshold. Either way, the judge card is shown on the
+run's summary page and uploaded as an artifact. The version you pin also fixes every package the
+action uses. It runs on Linux and macOS runners.
+
+| Input | Meaning |
+|---|---|
+| `labels` | Human labels (`.jsonl` or `.csv`). Required. |
+| `verdicts` | The judge's saved verdicts. Give this or `judge`. |
+| `judge` | A `judge.yaml` to [run as a live judge](#running-a-judge-and-checking-consistency). |
+| `max-calls` | The most model calls a live judge may make. Required with `judge`. |
+| `fail-under-kappa` | Fail when kappa is below this. |
+| `args` | More `validate` options, such as `--scale ordinal --levels 1-5`. |
+| `artifact-name` | Name of the uploaded card (default `judge-card`). `""` uploads nothing. |
+
+Later steps can read the outputs `kappa`, `card-dir` and `exit-code`. A live judge needs its key in
+the step's `env`, from a repository secret:
+
+```yaml
+- uses: Ade-Adeleke/judge-checker@v0.6.0
+  if: ${{ !github.event.pull_request.head.repo.fork }}  # forks get no secrets
+  with:
+    labels: labels.jsonl
+    judge: judge.yaml
+    max-calls: 500
+    fail-under-kappa: 0.6
+  env:
+    OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
+
+### In CI without the action
 
 Add judge-checker to your project's development dependencies, and commit `pyproject.toml` and
 `uv.lock`. The lock file pins judge-checker and every package it uses, so a new release cannot

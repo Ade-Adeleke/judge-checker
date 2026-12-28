@@ -35,3 +35,72 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync --all-extras --python 3.12
       - run: uv run python scripts/release_check.py
+
+  # Runs action.yml the way a user's workflow does.
+  action:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Passes
+        id: passes
+        uses: ./
+        with:
+          labels: examples/labels.jsonl
+          verdicts: examples/verdicts.jsonl
+          fail-under-kappa: 0.6
+          artifact-name: judge-card-${{ matrix.os }}
+      - name: Fails the gate
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          labels: examples/labels.jsonl
+          verdicts: examples/verdicts.jsonl
+          fail-under-kappa: 0.7
+          artifact-name: failed-gate-${{ matrix.os }}
+      - name: Has bad input
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          labels: missing.jsonl
+          verdicts: examples/verdicts.jsonl
+          artifact-name: bad-input-${{ matrix.os }}
+      - name: Start a fake model server
+        run: |
+          nohup python3 tests/fake_openai.py > /dev/null 2>&1 &
+          curl --silent --output /dev/null --retry 10 --retry-connrefused http://127.0.0.1:8765/
+      - name: Runs a live judge
+        id: live
+        uses: ./
+        with:
+          labels: examples/labels.jsonl
+          judge: examples/judge.yaml
+          max-calls: 200
+          artifact-name: ""
+        env:
+          OPENAI_API_KEY: test-key
+          OPENAI_API_BASE: http://127.0.0.1:8765
+      - uses: actions/download-artifact@v8
+        with:
+          name: failed-gate-${{ matrix.os }}
+          path: failed-gate
+      - name: Check the results
+        env:
+          RESULTS: >-
+            ${{ steps.passes.outcome }} ${{ steps.passes.outputs.exit-code }}
+            ${{ steps.gate.outcome }} ${{ steps.gate.outputs.exit-code }}
+            ${{ steps.bad.outcome }} ${{ steps.bad.outputs.exit-code }}
+            ${{ steps.live.outcome }} ${{ steps.live.outputs.exit-code }}
+          KAPPA: ${{ steps.passes.outputs.kappa }}
+          CARD_DIR: ${{ steps.passes.outputs.card-dir }}
+        run: |
+          echo "$RESULTS / $KAPPA"
+          test "$RESULTS" = "success 0 failure 1 failure 2 success 0"
+          [[ "$KAPPA" == 0.68* ]]
+          test -f "$CARD_DIR/badge.json"
+          test -f failed-gate/card.md
