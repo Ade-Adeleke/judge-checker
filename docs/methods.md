@@ -212,7 +212,9 @@ error, never a guess.
 - Ordinal: rubric text is removed first (ranges such as 1-5 and 1 to 5, "/5", "out of 5", legends
   such as "1 = poor", ordinals such as "2nd"); exactly one whole number must remain, inside
   `levels`. Two candidate scores ("a 2 or 3") are rejected, and so is a range given as the score
-  ("Score: 3-4", "I'd give it a 3-4", or a line that is only "3-4"), unless it is the whole scale.
+  ("Score: 3-4", "Overall: 3-4", "<score>3-4</score>", "I'd say 3-4", "So, 3-4", or a line that is
+  only "3-4" or "3-4 stars", also with a note such as "(2 errors)"), unless it is the whole scale.
+  Other ranges are ignored, such as "2-3 minor errors" or the legend "Score 4-5: minor issues".
 - Ordinal, when `levels` start below 0: a minus sign touching the number counts ("-1", "minus 1").
   "Score - 1" is 1, since the dash there separates; "- 1" and "Score-1" could be either and are
   rejected. On other scales a minus sign is ignored.

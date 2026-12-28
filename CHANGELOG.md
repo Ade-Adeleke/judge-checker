@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
   an earlier line, such as "2 factual errors", became the score. Verdicts already in the cache keep
   the label they were read with, so give such judges `--no-cache` or a new `--cache-dir`.
   Contributed by @davidcelekli.
+- A range given as an ordinal score is also unreadable in other words: "Overall: 3-4",
+  "<score>3-4</score>", "I'd say 3-4", "So, 3-4", "3-4 stars" and "Score: 3-4 (2 errors)". Before,
+  a number in an earlier line, or in the note, became the score. "Score: 3.5-4", which was read as
+  3, is unreadable too. Contributed by @davidcelekli.
 
 ## [0.5.2] - 2026-12-27
 

@@ -29,13 +29,32 @@ _MINUS = re.compile(r"(?:(?<![\w)])[-\u2013]|\b(?:minus|negative)\s+)(?=\d)")
 _UNCLEAR_MINUS = re.compile(  # "- 1" may be a list item, "Score: - 1" and "Score-1" a minus
     r"(?:(?:^|[^\w\s])\s*[-\u2013\u2014\u2212]\s+|[a-z)][-\u2013\u2212]|\u2014)(?=\d)"
 )
-_RANGE = re.compile(r"(\u2212?\d+)\s*(?:-|\u2013|\u2014|to)\s*(\u2212?\d+)")  # 1-5, 1 to 5
+_RANGE = re.compile(  # 1-5, 1 to 5; not part of a decimal, as in 3.5-4
+    r"(?<!\d)(?<!\d\.)(\u2212?\d+)\s*(?:-|\u2013|\u2014|to)\s*(\u2212?\d+)(?!\.?\d)"
+)
 _SPLIT = "splitscore"  # stands for a range that is not the whole scale
+_SPLIT_UNIT = re.compile(  # "stars" and a last note in brackets: "3-4 stars (2 errors)"
+    rf"\b{_SPLIT}(?:[\s*]+stars?\b)?(?:[^\w()]*\([^()]*\)\W*$)?"
+)
+_FILLER = (
+    r"(?:\W|\b(?:it|this|the|answer|response|an?|score|rating|of|is|s|about|around|between)\b)*"
+)
+# What may follow a range that is the score, unlike "2-3 errors", "2-3%" and "4-5: minor issues"
+_SPLIT_END = (
+    r"(?:[^\w%]*$|[\s*\"']*"
+    r"(?:[,.;(<\u2013\u2014-]|(?:as|because|but|due|for|given|overall|since)\b))"
+)
 _SPLIT_SCORE = re.compile(  # "Score: 3-4", "I'd give it a 3-4"; not "Score 4-5: minor issues"
     r"^\W*(?:(?:the|my|final|overall)\W+)*(?:score|rating|grade)\W*"
     rf"(?:(?:[:=]|is\b)\W*(?:between\W+)?{_SPLIT}|{_SPLIT}\W*$)"
-    r"|\bi(?:['\u2019]d|\s+would)?\s+(?:give|rate)\b"
-    rf"(?:\W|\b(?:it|this|the|answer|response|an?|score|rating|of)\b)*\b{_SPLIT}"
+    # <score>3-4</score>, "score": "3-4"
+    rf"|[<\"](?:(?:final|overall)_)?(?:score|rating|grade)[>\"]\W*{_SPLIT}"
+    # "Overall: 3-4", "So, 3-4", "I'd say 3-4", "I'd give it a 3-4"
+    r"|(?:^\W*(?:(?:so|thus|therefore|overall)\b\W*)+"
+    r"|\bi(?:['\u2019]d|\s+would)?\s+(?:say|give|rate)\b)"
+    rf"{_FILLER}\b{_SPLIT}{_SPLIT_END}"
+    # With no other number in the line, any words may follow "I'd give it a 3-4"
+    rf"|^\D*\bi(?:['\u2019]d|\s+would)?\s+(?:give|rate)\b{_FILLER}\b{_SPLIT}\D*$"
 )
 _BARE = re.compile(
     r"^(?:(?:final\s+)?(?:verdict|answer|result|label|decision|judgement|judgment|grade)"
@@ -132,10 +151,11 @@ def _ordinal(text: str, levels: tuple[int, int] | None) -> int:
             cleaned = pattern.sub(" ", cleaned)
         if signed and _UNCLEAR_MINUS.search(cleaned):
             raise ReplyError(f"the score may or may not have a minus sign: {_quote(text)}")
+        shown = _SPLIT_UNIT.sub(_SPLIT, cleaned)
+        if _SPLIT_SCORE.search(shown) or _bare(shown) == _SPLIT:
+            raise ReplyError(f"the score is a range, not one number: {_quote(text)}")
         numbers = [number.replace("\u2212", "-") for number in _NUMBER.findall(cleaned)]
         if not numbers:
-            if _SPLIT_SCORE.search(cleaned) or _bare(cleaned) == _SPLIT:
-                raise ReplyError(f"the score is a range, not one number: {_quote(text)}")
             continue
         if len(numbers) > 1:
             raise ReplyError(
