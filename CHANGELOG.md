@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The example-data tests now pass on Windows with both `core.autocrlf=true` and
+  `core.autocrlf=false`: `examples/make_example.py` writes LF line endings, and
+  `.gitattributes` keeps `*.jsonl` files LF on checkout. The workflow example test that
+  needs Bash is skipped on Windows. Contributed by @Djekia.
+
 ## [0.5.3] - 2026-12-28
 
 ### Added
