@@ -231,3 +231,120 @@ def test_ordinal_range_below_zero_is_an_error() -> None:
 )
 def test_ordinal_other_ranges_after_the_score_are_ignored(line: str) -> None:
     assert parse_reply(f"Score: 4\n{line}", kind="ordinal", levels=(1, 5)) == 4
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Overall: 3-4",
+        "<score>3-4</score>",
+        "I'd say 3-4",
+        "So, 3-4",
+        "3-4 stars",
+        "Score: 3-4 (2 errors)",
+        "**Overall:** 3\u20134",
+        "Overall \u2014 3\u20144",
+        "Overall: 3 to 4.",
+        "Overall (1-5): 3-4 out of 5 stars",
+        "Overall: 3-4 (2 errors), weak sources",
+        "Overall: 3-4 (2 errors) with weak sources",
+        "Overall: 3-4, as sources are missing",
+        "Overall: **3-4** because of 2 errors",
+        "Overall: 3-4 - 2 errors",
+        "Overall, the score is 3-4",
+        "So overall, it's a 3-4",
+        "Thus, 3-4",
+        "Therefore, 3-4",
+        "<overall>3-4</overall>",
+        "<reason>2 bugs</reason><final_score>3-4</final_score>",
+        '{"reason": "2 bugs", "score": "3-4"}',
+        "It has 2 bugs, so I would say about 3-4",
+        "I\u2019d say between 3 to 4 stars",
+        "I'd give it around 3-4, with 2 errors",
+        "I'd give it a 3-4 for 2 reasons",
+        "I'd give it a 3-4 on balance",
+        "I'd rate this 3-4, with 2 errors",
+        "There are 2 bugs, so I'd give it a 3-4 overall",
+        "**3-4** stars (2 errors)",
+        "3-4 (2 errors)",
+        "Final answer: 3-4 (2 errors)",
+        "Score 3-4 (2 errors)",
+        "Score: 3-4, 2 errors",
+    ],
+)
+def test_ordinal_range_as_the_score_in_other_words_is_an_error(line: str) -> None:
+    with pytest.raises(ReplyError, match="the score is a range"):
+        parse_reply(f"2 bugs\n{line}", kind="ordinal", levels=(1, 5))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Score: 3.5-4", "Score: 3.25-4", "Score: 3-4.5", "Overall: 3.5 to 4", "I'd say 3-4.5"],
+)
+def test_ordinal_decimal_range_is_an_error(line: str) -> None:
+    with pytest.raises(ReplyError, match="several numbers"):
+        parse_reply(line, kind="ordinal", levels=(1, 5))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Overall: 2-3 minor errors remain.",
+        "Overall, the answer has 2-3 errors.",
+        "Overall 4-5: minor issues only.",
+        "Overall confidence: 80-90",
+        "Errors overall: 2-3",
+        "Overall: 1-5",
+        "So 2-3 errors remain.",
+        "So, 2-3% of it is wrong.",
+        "So, 2-3%.",
+        "So, paragraphs 2-3 are fine.",
+        "I'd say 2-3 more sources would help.",
+        "I'd say points 2-3 are weak.",
+        "3-4 bugs",
+        "3-4 stars: minor issues",
+        "3-4 stars means minor issues",
+        "1-5 stars",
+        "<score>1-5</score>",
+        "<confidence>80-90</confidence>",
+        "<errors>2-3</errors>",
+        '{"confidence": "80-90"}',
+        "See pages 2-3.",
+        "Paragraphs 2-3 (the summary) give no source.",
+        "Date: 12-27",
+    ],
+)
+def test_ordinal_other_ranges_in_similar_words_are_ignored(line: str) -> None:
+    assert parse_reply(f"Score: 4\n{line}", kind="ordinal", levels=(1, 5)) == 4
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Overall (0-10): 3", 3),
+        ("Overall score (0-10): 3", 3),
+        ("Score 0-10: 3", 3),
+        ("Score (0-10) (3)", 3),
+        ("Score 0-10 (higher is better): 3", 3),
+        ("Score: 4 (range 3-4)", 4),
+        ("I'd say 4, as 2-3 claims are weak", 4),
+        ("I'd give it a 4, though I give 2-3 examples of errors below", 4),
+        ("I give 2-3 examples below, but the score is 4", 4),
+        ("Overall: 3-4\nScore: 3", 3),  # the last line with a score counts
+    ],
+)
+def test_ordinal_one_score_beside_a_range_is_read(text: str, expected: int) -> None:
+    assert parse_reply(text, kind="ordinal", levels=(1, 5)) == expected
+
+
+@pytest.mark.parametrize(
+    "line", ["Overall: -1 to 0", "So, 0-1", "I'd say \u22121\u20130", "<score>0-1</score>"]
+)
+def test_ordinal_range_below_zero_in_other_words_is_an_error(line: str) -> None:
+    with pytest.raises(ReplyError, match="the score is a range"):
+        parse_reply(f"There is 1 error.\n{line}", kind="ordinal", levels=(-1, 1))
+
+
+@pytest.mark.parametrize("text", ["Overall: -1", "<score>-1</score>", "-1\nOverall: -1 to 1"])
+def test_ordinal_minus_sign_in_other_words_is_read(text: str) -> None:
+    assert parse_reply(text, kind="ordinal", levels=(-1, 1)) == -1
