@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The contributor guide explains how to agree on a design, prepare an AI-assisted
+  contribution and check what reviewers expect. Contributed by @tahaakkbar.
+
 ### Fixed
 
 - An ordinal judge's reply keeps its minus sign when `levels` start below 0: "Score: -1" on
