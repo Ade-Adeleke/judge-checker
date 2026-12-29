@@ -8,6 +8,7 @@ from judge_checker.errors import InputError
 
 if TYPE_CHECKING:
     from judge_checker.card import JudgeCard
+    from judge_checker.stats.compare import ComparisonCard
     from judge_checker.stats.reliability import ReliabilityCard
 
 
@@ -42,7 +43,7 @@ th { background: #ebf4f3; }
 """
 
 
-def _render_html(card: JudgeCard | ReliabilityCard) -> str:
+def _render_html(card: JudgeCard | ReliabilityCard | ComparisonCard) -> str:
     try:
         from jinja2 import Environment
         from markdown_it import MarkdownIt

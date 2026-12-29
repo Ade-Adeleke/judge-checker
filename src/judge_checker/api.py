@@ -45,13 +45,27 @@ from judge_checker.stats.categorical import (
     categorical_agreement,
     infer_levels,
 )
+from judge_checker.stats.compare import (
+    ComparisonCard,
+    PairedBinaryComparison,
+    PairedCategoricalComparison,
+    compare_binary,
+    compare_categorical,
+)
 from judge_checker.stats.consistency import Consistency, consistency
 from judge_checker.stats.correction import CorrectedPassRate, corrected_pass_rate
 from judge_checker.stats.humans import combine_labels, human_agreement
 
 _GATE_TOLERANCE = 1e-9
 
-__all__ = ["check_consistency", "correct_pass_rate", "estimate", "probe", "validate"]
+__all__ = [
+    "check_consistency",
+    "compare_judges",
+    "correct_pass_rate",
+    "estimate",
+    "probe",
+    "validate",
+]
 
 
 def _pick_judge(
@@ -1031,3 +1045,288 @@ def probe(
     if fail_over_bias is not None:
         card.gates.extend(probe_gates(results, float(fail_over_bias)))
     return card
+
+
+def _resolve_comparison_verdicts(
+    verdicts_a: str | os.PathLike[str],
+    verdicts_b: str | os.PathLike[str] | None,
+    judge_a: str | None,
+    judge_b: str | None,
+    scale: str,
+) -> tuple[str, str, list[Verdict], list[Verdict], str, str]:
+    """Load and select verdicts for Judge A and Judge B from one or two files."""
+    path_a = Path(verdicts_a)
+    file_a = path_a.name
+    all_a = load_verdicts(verdicts_a, kind=scale)
+    if verdicts_b is None:
+        judges = sorted({v.judge_id for v in all_a})
+        if len(judges) < 2:
+            raise InputError(
+                f"{file_a} has verdicts from only one judge ({judges[0]}); give verdicts_b= "
+                "(command line: --verdicts-a and --verdicts-b) or a file with two judges in "
+                "judge_id"
+            )
+        if judge_a is None and judge_b is None:
+            if len(judges) > 2:
+                raise InputError(
+                    f"{file_a} has verdicts from {len(judges)} judges ({', '.join(judges)}); "
+                    "choose two with judge_a= and judge_b= (command line: --judge-a and --judge-b)"
+                )
+            judge_a, judge_b = judges[0], judges[1]
+        elif judge_a is None or judge_b is None:
+            raise InputError(
+                f"choose both judge_a and judge_b from {file_a} (available: {', '.join(judges)})"
+            )
+        if judge_a == judge_b:
+            raise InputError(
+                f"judge_a and judge_b must be different judges, got {judge_a!r} for both"
+            )
+        id_a, list_a = _pick_judge(all_a, judge_a, file_a)
+        id_b, list_b = _pick_judge(all_a, judge_b, file_a)
+        return id_a, id_b, list_a, list_b, file_a, file_a
+
+    path_b = Path(verdicts_b)
+    file_b = path_b.name
+    all_b = load_verdicts(verdicts_b, kind=scale)
+    id_a, list_a = _pick_judge(all_a, judge_a, file_a)
+    id_b, list_b = _pick_judge(all_b, judge_b, file_b)
+    if judge_a is None and judge_b is None and id_a == id_b == "judge":
+        if path_a.stem != path_b.stem:
+            id_a, id_b = path_a.stem, path_b.stem
+        else:
+            id_a, id_b = "judge_a", "judge_b"
+    return id_a, id_b, list_a, list_b, file_a, file_b
+
+
+def compare_judges(
+    labels: str | os.PathLike[str],
+    verdicts_a: str | os.PathLike[str],
+    verdicts_b: str | os.PathLike[str] | None = None,
+    *,
+    judge_a: str | None = None,
+    judge_b: str | None = None,
+    scale: Literal["binary", "ordinal", "nominal", "pairwise"] = "binary",
+    levels: tuple[int, int] | None = None,
+    annotator: str | None = None,
+    combine: Literal["majority", "unanimous"] = "majority",
+    min_labels: int = 1,
+    ci: float = 0.95,
+    bootstrap: int = 1000,
+    seed: int = 0,
+    fail_under_delta_kappa: float | None = None,
+) -> ComparisonCard:
+    """Compare two judges evaluated on the same human-labelled items.
+
+    Every difference is Judge B minus Judge A (positive means Judge B is higher). Pass either
+    two verdict files (``verdicts_a`` and ``verdicts_b``) or one verdicts file with a
+    ``judge_id`` column containing both judges (leave ``verdicts_b=None``). No LLM calls are
+    made.
+
+    Parameters
+    ----------
+    labels
+        Human labels file (JSONL or CSV; see :func:`~judge_checker.load_labels`).
+    verdicts_a, verdicts_b
+        Verdict files for Judge A and Judge B, or leave ``verdicts_b=None`` when
+        ``verdicts_a`` holds both judges in its ``judge_id`` column.
+    judge_a, judge_b
+        Judge ids to select (or display names when a verdicts file has no ``judge_id`` column).
+    scale
+        ``"binary"`` (default), ``"ordinal"``, ``"nominal"`` or ``"pairwise"``.
+    levels
+        Ordinal only: ``(min, max)`` whole numbers. Default: inferred jointly from labels and
+        both judges.
+    annotator, combine, min_labels
+        Multi-annotator handling, identical to :func:`validate`.
+    ci, bootstrap, seed
+        Confidence level, paired item-level bootstrap resamples for kappa (and alpha)
+        differences (default 1000; 0 omits those intervals), and random seed.
+    fail_under_delta_kappa
+        If given, add a gate that passes when ``delta_kappa >= fail_under_delta_kappa``
+        (quadratic weighted kappa difference for ordinal scales, Cohen's kappa difference
+        otherwise). Useful as a regression gate when comparing candidate Judge B against
+        baseline Judge A.
+
+    Raises
+    ------
+    InputError
+        For invalid files, missing/mismatched items, ambiguous judge ids, or invalid options.
+
+    Examples
+    --------
+    >>> card = compare_judges(
+    ...     "examples/labels.jsonl", "examples/verdicts.jsonl", "examples/verdicts.jsonl",
+    ...     bootstrap=0,
+    ... )
+    >>> card.comparison.paired_correctness.n_discordant, card.gates_passed
+    (0, True)
+    """
+    combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)
+    if fail_under_delta_kappa is not None and not (-2.0 <= fail_under_delta_kappa <= 2.0):
+        raise InputError(
+            f"fail_under_delta_kappa={fail_under_delta_kappa!r} is not a kappa difference; "
+            "use a number from -2 to 2"
+        )
+    if scale not in ("binary", "ordinal", "nominal", "pairwise"):
+        raise InputError(f"unknown scale {scale!r}; use binary, ordinal, nominal or pairwise")
+    if levels is not None:
+        if scale != "ordinal":
+            raise InputError(f"levels only applies to scale='ordinal', not {scale!r}")
+        if len(levels) != 2 or not all(_is_int(x) for x in levels) or not levels[0] < levels[1]:
+            raise InputError(
+                f"levels={levels!r} must be two whole numbers (min, max) with min < max"
+            )
+
+    label_set = load_labels(labels, kind=scale)
+    id_a, id_b, list_a, list_b, file_a, file_b = _resolve_comparison_verdicts(
+        verdicts_a, verdicts_b, judge_a, judge_b, scale
+    )
+
+    many = len(label_set.annotators) > 1
+    if annotator is None and not many:
+        column = 0
+    elif annotator is None:
+        column = -1
+    elif annotator in label_set.annotators:
+        column = label_set.annotators.index(annotator)
+    else:
+        raise InputError(
+            f"annotator {annotator!r} not found in {Path(labels).name}; "
+            f"available: {', '.join(label_set.annotators)}"
+        )
+
+    vec_a = align_verdicts(label_set, list_a)
+    vec_b = align_verdicts(label_set, list_b)
+
+    unified_names: list[str] | None = None
+    if scale in ("nominal", "pairwise"):
+        unified_names = category_names(label_set, [*list_a, *list_b])
+        if scale == "nominal":
+            # Remap both judges onto one shared category code table so judge-only categories
+            # from Judge A and Judge B never collide on the same integer code.
+            code_map = {name: float(i) for i, name in enumerate(unified_names)}
+            remap_a = np.array(
+                [code_map[c] for c in category_names(label_set, list_a)], dtype=np.float64
+            )
+            remap_b = np.array(
+                [code_map[c] for c in category_names(label_set, list_b)], dtype=np.float64
+            )
+            vec_a = remap_a[vec_a.astype(np.intp)]
+            vec_b = remap_b[vec_b.astype(np.intp)]
+
+    ids = label_set.ids
+    tie_warnings: list[str] = []
+    if column >= 0:
+        human = label_set.matrix[:, column]
+        annotator_text = label_set.annotators[column]
+    else:
+        consensus = combine_labels(label_set.matrix, rule=combine, min_labels=min_labels)
+        human = consensus.labels
+        if np.isnan(human).all():
+            if consensus.n_below_min:
+                advice = "lower the minimum number of labels (--min-labels)"
+            elif combine == "unanimous":
+                advice = "use the majority rule instead of unanimous (--combine majority)"
+            else:
+                advice = "the annotators disagree on every labelled item, so check the labels"
+            raise InputError(
+                f"no item has a consensus label ({consensus.n_no_consensus} tied or "
+                f"disagreeing, {consensus.n_below_min} with fewer than {min_labels} labels, "
+                f"{consensus.n_unlabelled} unlabelled); {advice}"
+            )
+        dropped = (consensus.n_votes > 0) & np.isnan(human)
+        keep = ~dropped
+        human, vec_a, vec_b = human[keep], vec_a[keep], vec_b[keep]
+        ids = [i for i, k in zip(label_set.ids, keep, strict=True) if k]
+        annotator_text = (
+            f"consensus ({combine} of {len(label_set.annotators)} annotators: "
+            f"{', '.join(label_set.annotators)})"
+        )
+        if consensus.n_no_consensus:
+            n = consensus.n_no_consensus
+            tie_warnings.append(
+                f"{n} item where the annotators tied or disagreed was excluded."
+                if n == 1
+                else f"{n} items where the annotators tied or disagreed were excluded."
+            )
+        if consensus.n_below_min:
+            n = consensus.n_below_min
+            tie_warnings.append(
+                f"{n} item with fewer than {min_labels} labels was excluded."
+                if n == 1
+                else f"{n} items with fewer than {min_labels} labels were excluded."
+            )
+
+    result: PairedBinaryComparison | PairedCategoricalComparison
+    if scale == "binary":
+        result = compare_binary(human, vec_a, vec_b, ci=ci, bootstrap=bootstrap, seed=seed)
+        gated, gate_name = result.cohen_kappa.difference, "delta_cohen_kappa"
+    else:
+        if scale == "ordinal":
+            scale_levels = None if levels is None else list(range(levels[0], levels[1] + 1))
+            names = None
+        else:
+            assert unified_names is not None
+            names = unified_names
+            scale_levels = list(range(len(names)))
+        result = compare_categorical(
+            human,
+            vec_a,
+            vec_b,
+            scale="ordinal" if scale == "ordinal" else "nominal",
+            levels=scale_levels,
+            names=names,
+            ids=ids,
+            ci=ci,
+            bootstrap=bootstrap,
+            seed=seed,
+        )
+        if names is not None:
+            judge_only = names[len(label_set.categories) :]
+            if judge_only:
+                shown = ", ".join(repr(c) for c in judge_only[:5])
+                more = f" and {len(judge_only) - 5} more" if len(judge_only) > 5 else ""
+                result.warnings.append(
+                    f"At least one judge used categories no human used: {shown}{more}. If these "
+                    "are spelling or formatting differences (for example '1.0' and '1', or "
+                    "capital letters), make the labels match."
+                )
+        if scale == "ordinal" and result.weighted_kappa is not None:
+            gated, gate_name = result.weighted_kappa.difference, "delta_weighted_kappa"
+        else:
+            gated, gate_name = result.cohen_kappa.difference, "delta_cohen_kappa"
+
+    result.warnings.extend(tie_warnings)
+    if not many and (combine != "majority" or min_labels != 1):
+        result.warnings.append(
+            "combine and min_labels have no effect: the labels file has one annotator."
+        )
+
+    gates: list[GateResult] = []
+    if fail_under_delta_kappa is not None:
+        val = gated.value
+        gates.append(
+            GateResult(
+                name=f"{gate_name} >= {fail_under_delta_kappa!r}",
+                threshold=fail_under_delta_kappa,
+                value=val,
+                passed=not math.isnan(val) and val >= fail_under_delta_kappa - _GATE_TOLERANCE,
+            )
+        )
+
+    return ComparisonCard(
+        judge_checker_version=__version__,
+        label_kind=scale,
+        judge_a_id=id_a,
+        judge_b_id=id_b,
+        labels_file=Path(labels).name,
+        verdicts_a_file=file_a,
+        verdicts_b_file=file_b,
+        annotator=annotator_text,
+        n_items_labelled=label_set.n_items,
+        ci_level=ci,
+        bootstrap_resamples=bootstrap,
+        seed=seed,
+        comparison=result,
+        gates=gates,
+    )

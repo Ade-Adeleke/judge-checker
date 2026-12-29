@@ -117,6 +117,55 @@ half of the target variance budget (Eq. 15), the note identifies this bottleneck
   bootstrap that reproduces the vectorised one. 100,000 items by 5 runs with 1,000 bootstrap
   draws is timed in `tests/test_performance.py`.
 
+## Comparing two judges
+
+`compare_judges` (and `judge-checker compare`) evaluates two judges — Judge A (baseline) and
+Judge B (candidate) — on the same human-labelled items. Every difference is **Judge B minus
+Judge A** (`B - A`), so positive values mean Judge B is higher on that statistic (for
+`false_pass_rate` and `false_fail_rate`, a negative difference means Judge B has lower error).
+
+- **Paired correctness.** For any scale, each labelled item falls into one of four cells
+  comparing exact match with the human label: `both_right` (`e`), `only_a_right` (`f`),
+  `only_b_right` (`g`), and `both_wrong` (`h`), with `n = e + f + g + h`. The same 2x2
+  paired structure applies within human-pass items for sensitivity and false-fail rate, and
+  within human-fail items for specificity and false-pass rate.
+- **Exact two-sided McNemar test** (McNemar 1947; Dietterich 1998). Conditional on the
+  `f + g` discordant items, `g ~ Binomial(f + g, 0.5)` under equal marginal rates, and the
+  p-value is the exact two-sided binomial probability (`1.0` when `f + g = 0`; `nan` / `null`
+  when the stratum has `n = 0` items). Checked to 1e-15 against
+  `statsmodels.stats.contingency_tables.mcnemar(..., exact=True)` in `tests/test_compare.py`.
+- **Paired proportion intervals** (Newcombe 1998, Method 10). Let `(l_A, u_A)` and
+  `(l_B, u_B)` be the marginal Wilson score intervals for `p_A = (e + f) / n` and
+  `p_B = (e + g) / n`, with half-widths `dl_A = p_A - l_A`, `du_A = u_A - p_A`,
+  `dl_B = p_B - l_B`, `du_B = u_B - p_B`. With denominator
+  `D = (e + g)(f + h)(e + f)(g + h)`, the sample correlation is `phi = 0` when `D = 0`,
+  `phi = max(e h - f g - n / 2, 0) / sqrt(D)` when `e h - f g > 0` (Newcombe's `n / 2`
+  attenuation keeps the interval from collapsing to zero width when `f = g = 0`), and
+  `phi = (e h - f g) / sqrt(D)` otherwise. The paired limits for `delta = p_B - p_A` are:
+
+```
+low  = max(-1, delta - sqrt(dl_B^2 - 2 phi dl_B du_A + du_A^2))
+high = min( 1, delta + sqrt(du_B^2 - 2 phi du_B dl_A + dl_A^2))
+```
+
+- **Paired kappa and alpha differences.** Differences in Cohen's kappa, quadratic weighted
+  kappa (ordinal) and Krippendorff's alpha use a seeded paired item-level percentile bootstrap
+  (Efron & Tibshirani 1993): each resample draws item counts from a multinomial over the
+  observed `(human, judge_a, judge_b)` triples (at most 8 cells for binary; at most
+  `min(n, k^3)` unique triples mapped via sparse incidence matrices for ordinal and nominal),
+  evaluating both judges on the exact same resampled items. Set `bootstrap=0` to omit those
+  intervals.
+- **Inter-judge agreement.** Percent agreement (Wilson) and Cohen's kappa (plus quadratic
+  weighted kappa for ordinal, Fleiss-Cohen-Everitt SE) between Judge A and Judge B on the
+  kept human-labelled items.
+- **Coverage by simulation** (`tests/test_compare_simulation.py`): across 24 interior
+  paired-Bernoulli settings (`(p_A, p_B)` in `{(0.70, 0.70), (0.70, 0.80), (0.50, 0.65),
+  (0.60, 0.75)}`, correlation `rho` in `{0.3, 0.6}`, `n` in `{100, 200, 500}`, 2,000 datasets
+  each), 95% Newcombe Method 10 coverage ranged from 94.1% to 96.1% (mean 95.2%); the test
+  requires every interior cell in 93% to 97%. Five further small-sample and near-boundary
+  settings (`n = 50` or rates up to `0.98`) had coverage 96.3% to 100.0% (conservative,
+  requiring at least 93%).
+
 ## Agent reliability (pass@k and pass^k)
 
 For a task with `c` successes in `n` trials, draw `k` trials without replacement
@@ -277,3 +326,10 @@ error, never a guess.
   data", Biometrics 33 (the cut points of the [badge](judge-card.md#badge) colours).
 - Wilson, E. B. (1927), "Probable inference, the law of succession, and statistical inference",
   JASA 22.
+- McNemar, Q. (1947), "Note on the sampling error of the difference between correlated
+  proportions or percentages", Psychometrika 12(2), 153-157.
+- Dietterich, T. G. (1998), "Approximate statistical tests for comparing supervised
+  classification learning algorithms", Neural Computation 10(7), 1895-1923.
+- Newcombe, R. G. (1998), "Improved confidence intervals for the difference between binomial
+  proportions based on paired data", Statistics in Medicine 17(22), 2635-2650.
+- Efron, B. and Tibshirani, R. (1993), *An Introduction to the Bootstrap*, Chapman & Hall.

@@ -1,4 +1,4 @@
-"""Commands: ``judge-checker validate``, ``estimate``, ``reliability``, ``example``, ``report``."""
+"""Commands: ``validate``, ``compare``, ``estimate``, ``probe``, ``reliability``, ``report``."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from judge_checker._example_data import EXAMPLE_FILES, example_source
 from judge_checker._version import __version__
-from judge_checker.api import estimate, probe, validate
+from judge_checker.api import compare_judges, estimate, probe, validate
 from judge_checker.card import JudgeCard
 from judge_checker.errors import InputError, JudgeError
 from judge_checker.io import load_items, load_labels, load_trials
@@ -23,6 +23,7 @@ from judge_checker.judges.cache import VerdictCache
 from judge_checker.judges.config import load_judge
 from judge_checker.judges.llm import _ATTEMPTS, LLMJudge
 from judge_checker.judges.runner import plan_calls
+from judge_checker.stats.compare import ComparisonCard
 from judge_checker.stats.reliability import ReliabilityCard, check_reliability
 
 app = typer.Typer(
@@ -253,7 +254,9 @@ def validate_command(
     _check_gates(card)
 
 
-def _write(card: JudgeCard | ReliabilityCard, out: Path | None, formats: list[str]) -> None:
+def _write(
+    card: JudgeCard | ReliabilityCard | ComparisonCard, out: Path | None, formats: list[str]
+) -> None:
     rendered = {"json": card.to_json, "md": card.to_markdown}
     if isinstance(card, JudgeCard):
         rendered["badge"] = card.to_badge
@@ -270,7 +273,7 @@ def _write(card: JudgeCard | ReliabilityCard, out: Path | None, formats: list[st
         raise InputError(f"cannot write to --out {out}: {exc.strerror or exc}") from exc
 
 
-def _check_gates(card: JudgeCard) -> None:
+def _check_gates(card: JudgeCard | ComparisonCard) -> None:
     for gate in card.gates:
         if not gate.passed:
             observed = "undefined" if math.isnan(gate.value) else f"{gate.value:.3f}"
@@ -585,6 +588,121 @@ def probe_command(
     _check_gates(card)
 
 
+@app.command("compare")
+def compare_command(
+    labels: Annotated[Path, typer.Option("--labels", help="Human labels (.jsonl or .csv).")],
+    verdicts: Annotated[
+        Path | None,
+        typer.Option("--verdicts", help="One verdicts file holding both judges in judge_id."),
+    ] = None,
+    verdicts_a: Annotated[
+        Path | None,
+        typer.Option("--verdicts-a", help="Judge A verdicts (.jsonl or .csv)."),
+    ] = None,
+    verdicts_b: Annotated[
+        Path | None,
+        typer.Option("--verdicts-b", help="Judge B verdicts (.jsonl or .csv)."),
+    ] = None,
+    judge_a: Annotated[
+        str | None, typer.Option("--judge-a", help="Judge A id (or display name).")
+    ] = None,
+    judge_b: Annotated[
+        str | None, typer.Option("--judge-b", help="Judge B id (or display name).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Directory for card.json / card.md.")
+    ] = None,
+    fmt: Annotated[str, typer.Option("--format", help="Comma list of json, md.")] = "md",
+    seed: Annotated[int, typer.Option("--seed", help="Seed for the paired bootstrap.")] = 0,
+    ci: Annotated[float, typer.Option("--ci", help="Confidence level.")] = 0.95,
+    bootstrap: Annotated[
+        int,
+        typer.Option(
+            "--bootstrap",
+            help="Paired bootstrap resamples for kappa/alpha differences (0 omits intervals).",
+        ),
+    ] = 1000,
+    scale: Annotated[
+        str,
+        typer.Option("--scale", help="Label scale: binary, ordinal, nominal or pairwise."),
+    ] = "binary",
+    levels: Annotated[
+        str | None, typer.Option("--levels", help="Ordinal scale as MIN-MAX, such as 1-5.")
+    ] = None,
+    annotator: Annotated[
+        str | None,
+        typer.Option(
+            "--annotator", help="Compare with one annotator (default: the consensus of all)."
+        ),
+    ] = None,
+    combine: Annotated[
+        str,
+        typer.Option(
+            "--combine", help="How several annotators become one label: majority or unanimous."
+        ),
+    ] = "majority",
+    min_labels: Annotated[
+        int, typer.Option("--min-labels", help="Exclude items with fewer labels than this.")
+    ] = 1,
+    fail_under_delta_kappa: Annotated[
+        float | None,
+        typer.Option(
+            "--fail-under-delta-kappa",
+            help="Exit 1 if delta kappa (Judge B minus Judge A) is below this.",
+        ),
+    ] = None,
+) -> None:
+    """Compare two judges evaluated on the same human-labelled items (B minus A).
+
+    Give two verdict files with --verdicts-a and --verdicts-b, or one multi-judge file
+    with --verdicts. Exit codes: 0 ok, 1 a gate failed, 2 usage or input error.
+
+    Examples
+    --------
+    >>> from typer.testing import CliRunner
+    >>> CliRunner().invoke(app, ["compare", "--help"]).exit_code
+    0
+    """
+    if verdicts is not None and (verdicts_a is not None or verdicts_b is not None):
+        _fail("give either --verdicts or --verdicts-a and --verdicts-b, not both")
+    if verdicts is None and (verdicts_a is None or verdicts_b is None):
+        _fail("give --verdicts-a and --verdicts-b, or one multi-judge file with --verdicts")
+    formats = _parse_formats(fmt, _RELIABILITY_FORMATS)
+    if scale not in _SCALES:
+        _fail(f"unknown --scale {scale!r}; use binary, ordinal, nominal or pairwise")
+    if combine not in ("majority", "unanimous"):
+        _fail(f"unknown --combine {combine!r}; use majority or unanimous")
+    declared_levels = None if levels is None else _parse_levels(levels, scale)
+    if out is None and len(formats) > 1:
+        _fail("several formats need --out DIR; or choose one with --format json|md")
+    first_verdicts = verdicts if verdicts is not None else verdicts_a
+    second_verdicts = None if verdicts is not None else verdicts_b
+    assert first_verdicts is not None
+    try:
+        card = compare_judges(
+            labels,
+            first_verdicts,
+            second_verdicts,
+            judge_a=judge_a,
+            judge_b=judge_b,
+            scale=scale,  # type: ignore[arg-type]
+            levels=declared_levels,
+            annotator=annotator,
+            combine=combine,  # type: ignore[arg-type]
+            min_labels=min_labels,
+            ci=ci,
+            bootstrap=bootstrap,
+            seed=seed,
+            fail_under_delta_kappa=fail_under_delta_kappa,
+        )
+        _write(card, out, formats)
+    except InputError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # exit code 1 is reserved for failed gates
+        _fail(f"unexpected {type(exc).__name__}: {exc}")
+    _check_gates(card)
+
+
 @app.command("reliability")
 def reliability_command(
     trials: Annotated[Path, typer.Option(help="One id,label row per trial (.jsonl or .csv).")],
@@ -615,7 +733,7 @@ def reliability_command(
         _fail(str(exc))
 
 
-def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
+def _read_card(path: Path) -> JudgeCard | ReliabilityCard | ComparisonCard:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -633,6 +751,8 @@ def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
             return JudgeCard.model_validate(data)
         if data["card_type"] == "reliability":
             return ReliabilityCard.model_validate(data)
+        if data["card_type"] == "comparison":
+            return ComparisonCard.model_validate(data)
         raise InputError(f"{path}: unknown card_type {data['card_type']!r}")
     except ValidationError as exc:
         # A broken rule (such as a confusion matrix of the wrong size) says more than the
@@ -645,7 +765,7 @@ def _read_card(path: Path) -> JudgeCard | ReliabilityCard:
 
 @app.command("report")
 def report_command(
-    card: Annotated[Path, typer.Argument(help="Saved judge or reliability card JSON.")],
+    card: Annotated[Path, typer.Argument(help="Saved judge, comparison or reliability card JSON.")],
     fmt: Annotated[str, typer.Option("--format", help="md, html or badge.")] = "md",
 ) -> None:
     """Print a saved card without rerunning the evaluation.
@@ -662,7 +782,9 @@ def report_command(
         saved = _read_card(card)
         if fmt == "badge":
             if not isinstance(saved, JudgeCard):
-                raise InputError(f"{card}: a badge needs a judge card, not a reliability card")
+                raise InputError(
+                    f"{card}: a badge needs a judge card, not a {saved.card_type} card"
+                )
             typer.echo(saved.to_badge(), nl=False)
         elif fmt == "html":
             typer.echo(saved.to_html(), nl=False)
