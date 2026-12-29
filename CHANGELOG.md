@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
 ### Fixed
 
 - A verdict negated with a curly apostrophe is now unreadable, as with a straight one (asked once
