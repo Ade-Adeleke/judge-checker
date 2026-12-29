@@ -92,8 +92,11 @@ def _lines(text: str) -> list[str]:
 
 
 def _tokens(line: str) -> list[str]:
-    """Return the words, numbers and sentence ends in ``line``, with "n't" read as "not"."""
-    return _TOKEN.findall(re.sub(r"n't\b", " not", line, flags=re.IGNORECASE))
+    """Return the words, numbers and sentence ends in ``line``, with "n't" read as "not".
+
+    Models often write the apostrophe as U+2019, the curly one.
+    """
+    return _TOKEN.findall(re.sub(r"n['\u2019]t\b", " not", line, flags=re.IGNORECASE))
 
 
 def _bare(line: str) -> str | None:
