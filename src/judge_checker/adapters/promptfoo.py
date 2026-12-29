@@ -1,4 +1,4 @@
-"""Read a Promptfoo results export: the judge's verdicts and the manual ratings.
+"""Read a Promptfoo results export: the judge's verdicts and the human labels.
 
 Written against the export format of Promptfoo 0.128.0. See ``docs/integrations/promptfoo.md``.
 """
@@ -15,7 +15,7 @@ import numpy as np
 
 from judge_checker.adapters._save import save_for_validate
 from judge_checker.errors import InputError
-from judge_checker.io import read_records
+from judge_checker.io import parse_binary_label, read_records
 from judge_checker.models import Item, LabelSet, Verdict
 
 __all__ = ["PromptfooResults", "load_promptfoo"]
@@ -38,7 +38,8 @@ class PromptfooResults:
     items, verdicts, labels
         Aligned by id. Ids are ``test-<testIdx>-prompt-<promptIdx>``, counted from 0.
     unrated
-        A judge verdict but no manual pass/fail rating.
+        A judge verdict but no human label: no manual pass/fail rating, or with ``human`` no label
+        in the test's metadata.
     errored
         Promptfoo marked the row as an error, so there was nothing to judge.
     judge_errors
@@ -66,7 +67,7 @@ class PromptfooResults:
 
     @property
     def n_rated(self) -> int:
-        """Number of rows with both a judge verdict and a manual rating.
+        """Number of rows with both a judge verdict and a human label.
 
         Examples
         --------
@@ -97,8 +98,9 @@ def load_promptfoo(
     *,
     assertion_type: str = "llm-rubric",
     metric: str | None = None,
+    human: str | None = None,
 ) -> PromptfooResults:
-    r"""Read the judge's verdicts and the manual ratings from a Promptfoo export.
+    r"""Read the judge's verdicts and the human labels from a Promptfoo export.
 
     Accepts the ``.json`` and ``.jsonl`` files the ``promptfoo`` command writes, and the JSON
     downloaded from its web viewer. Export after rating: ratings are saved in Promptfoo's
@@ -119,12 +121,17 @@ def load_promptfoo(
     metric
         Only read judge assertions with this ``metric`` name. Needed when a test has several
         assertions of this type.
+    human
+        Read the human labels from this key of each test's ``metadata``, such as
+        ``"expected_label"`` in Promptfoo's LLM-as-a-judge guide, instead of from the manual
+        ratings. Such a label describes one fixed answer, not whatever a live model replied.
 
     Raises
     ------
     InputError
         For a file that is not a Promptfoo export, a malformed or duplicate row, or an export
-        with no matching judge assertion.
+        with no matching judge assertion. With ``human``, also when no test has that key, a label
+        is not pass or fail, or one label would cover different outputs of the same test.
 
     Examples
     --------
@@ -159,6 +166,9 @@ def load_promptfoo(
     seen: set[str] = set()
     types: set[str] = set()
     matched = False
+    outputs: dict[object, Item] = {}
+    if human is not None:
+        _check_key(rows, human, name)
     for row in rows:
         item_id = _row_id(row, name)
         where = f"{name} {item_id}"
@@ -186,12 +196,17 @@ def load_promptfoo(
         if not judges or _assertion(judges[0]).get("weight") == 0:
             no_verdict.append(item_id)
             continue
-        ratings = [c for c in components if _type(c) == _HUMAN]
-        if len(ratings) > 1:
-            raise InputError(f"{where}: {len(ratings)} manual ratings; expected at most one")
-        if not ratings:
+        item = _item(row, item_id)
+        if human is None:
+            label = _rating(components, where)
+        else:
+            value = _test_metadata(row).get(human)
+            label = parse_binary_label(value, where=f"{where} metadata {human!r}")
+            if label is not None:
+                _check_same_output(outputs, row, item, human, name)
+        if label is None:
             unrated.append(item_id)
-        labels.append(_passed(ratings[0], where, "manual rating") if ratings else np.nan)
+        labels.append(np.nan if label is None else label)
         reason = judges[0].get("reason")
         verdicts.append(
             Verdict(
@@ -201,7 +216,7 @@ def load_promptfoo(
                 judge_id=metric or assertion_type,
             )
         )
-        items.append(_item(row, item_id))
+        items.append(item)
     if not matched and len(errored) < len(rows):
         wanted = repr(assertion_type) + (f" with metric {metric!r}" if metric else "")
         found = ", ".join(sorted(types - {"", _HUMAN})) or "none"
@@ -214,7 +229,7 @@ def load_promptfoo(
         verdicts=verdicts,
         labels=LabelSet(
             ids=[item.id for item in items],
-            annotators=[_HUMAN],
+            annotators=[human or _HUMAN],
             matrix=np.array(labels, dtype=np.float64).reshape(-1, 1),
             items=items,
         ),
@@ -302,6 +317,41 @@ def _passed(component: dict[str, Any], where: str, what: str) -> int:
     if not isinstance(value, bool):
         raise InputError(f"{where}: the {what} has pass={value!r}; expected true or false")
     return int(value)
+
+
+def _rating(components: list[dict[str, Any]], where: str) -> int | None:
+    """Return the pass or fail given in the web viewer, or None if nobody rated the output."""
+    ratings = [c for c in components if _type(c) == _HUMAN]
+    if len(ratings) > 1:
+        raise InputError(f"{where}: {len(ratings)} manual ratings; expected at most one")
+    return _passed(ratings[0], where, "manual rating") if ratings else None
+
+
+def _test_metadata(row: dict[str, Any]) -> dict[str, Any]:
+    """Return the metadata written in the test; a provider can overwrite the row's own copy."""
+    return _dict(_dict(row.get("testCase")).get("metadata"))
+
+
+def _check_key(rows: list[dict[str, Any]], key: str, name: str) -> None:
+    keys = {found for row in rows for found in _test_metadata(row)}
+    if key not in keys:
+        raise InputError(
+            f"{name}: no test has {key!r} in its metadata (keys found: "
+            f"{', '.join(sorted(keys)) or 'none'}); name the key that holds the human label"
+        )
+
+
+def _check_same_output(
+    outputs: dict[object, Item], row: dict[str, Any], item: Item, key: str, name: str
+) -> None:
+    """Refuse to use one test's label for several outputs. Repeats share a repeatGroupId."""
+    first = outputs.setdefault(row.get("repeatGroupId") or row.get("testIdx"), item)
+    if first.output != item.output:
+        raise InputError(
+            f"{name}: {first.id} and {item.id} are different outputs of one test, so its "
+            f"{key!r} label cannot describe both; put the labelled answer in the test and use "
+            "one prompt with the echo provider, or rate each output in promptfoo view"
+        )
 
 
 def _text(value: object) -> str:

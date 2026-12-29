@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `load_promptfoo(..., human="expected_label")` reads human labels from each test's metadata, the way
+  Promptfoo's LLM-as-a-judge guide stores them. It stops with an error when one label would cover
+  different outputs of the same test (#101).
+
 ## [0.6.1] - 2026-12-29
 
 ### Fixed
