@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Added
 
 - `load_promptfoo(..., human="expected_label")` reads human labels from each test's metadata, the way

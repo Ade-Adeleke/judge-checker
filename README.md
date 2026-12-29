@@ -7,7 +7,7 @@
 
 Every eval tool asks an LLM for a score. judge-checker tells you whether to believe it.
 
-> **Status: v0.6 is released.** Install it with `pip install judge-checker`, or
+> **Status: v0.7 is released.** Install it with `pip install judge-checker`, or
 > `pip install "judge-checker[llm]"` to run LLM judges. Validate a judge you have already run
 > against human labels on pass/fail, ordinal (for example 1 to 5), nominal and pairwise (A/B/tie)
 > scales, from one annotator or several (`judge-checker validate`), or describe an LLM judge in
@@ -230,7 +230,7 @@ One step checks the judge on every pull request:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Ade-Adeleke/judge-checker@v0.6.1
+- uses: Ade-Adeleke/judge-checker@v0.7.0
   with:
     labels: labels.jsonl
     verdicts: verdicts.jsonl
@@ -255,7 +255,7 @@ Later steps can read the outputs `kappa`, `card-dir` and `exit-code`. A live jud
 the step's `env`, from a repository secret:
 
 ```yaml
-- uses: Ade-Adeleke/judge-checker@v0.6.1
+- uses: Ade-Adeleke/judge-checker@v0.7.0
   if: ${{ !github.event.pull_request.head.repo.fork }}  # forks get no secrets
   with:
     labels: labels.jsonl
@@ -752,7 +752,8 @@ annotators. `tests/test_performance.py` guards this.
 
 ## Planned
 
-v0.6 adds a [GitHub Action](#github-action). Next is a stable API with a docs site (v1.0). The
+v0.7 reads human labels from [Promptfoo test metadata](docs/integrations/promptfoo.md). Next is a
+stable API with a docs site (v1.0). The
 [roadmap issue](https://github.com/Ade-Adeleke/judge-checker/issues/40) tracks every item and its
 milestone. Ideas and requests are welcome as new issues.
 
