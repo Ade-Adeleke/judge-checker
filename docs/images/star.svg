@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="150" viewBox="0 0 860 150" role="img" aria-labelledby="t" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">The Star button is at the top right of the judge-checker page on GitHub</title>
+  <rect x="1" y="1" width="858" height="148" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="2"/>
+  <text x="28" y="49" font-size="20" fill="#59636e">Ade-Adeleke / <tspan fill="#1f2328" font-weight="600">judge-checker</tspan></text>
+  <g fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5">
+    <rect x="502" y="24" width="96" height="36" rx="7"/>
+    <rect x="610" y="24" width="86" height="36" rx="7"/>
+    <rect x="720" y="24" width="106" height="36" rx="7"/>
+  </g>
+  <g font-size="16" font-weight="500" fill="#1f2328" text-anchor="middle">
+    <text x="550" y="48">Watch</text>
+    <text x="653" y="48">Fork</text>
+    <text x="785" y="48">Star</text>
+  </g>
+  <path d="M748 32.5l2.8 6 6.6.8-4.9 4.5 1.3 6.5-5.8-3.2-5.8 3.2 1.3-6.5-4.9-4.5 6.6-.8z" fill="none" stroke="#59636e" stroke-width="1.6" stroke-linejoin="round"/>
+  <rect x="712" y="16" width="122" height="52" rx="12" fill="none" stroke="#2da44e" stroke-width="5"/>
+  <path d="M590 116C680 120 748 112 770 90" fill="none" stroke="#2da44e" stroke-width="6" stroke-linecap="round"/>
+  <path d="M779 73L782 97L759 87Z" fill="#2da44e"/>
+  <text x="572" y="121" font-size="17" fill="#1f2328" text-anchor="end">Click Star at the top of the GitHub page</text>
+</svg>
