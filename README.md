@@ -729,7 +729,8 @@ Ordinal: whole numbers (`3`, `"3"` and `3.0` are the same). Nominal: any text or
 annotator who skipped an item); the judge must answer every item. Bad input fails with the file name and line number.
 
 **From Promptfoo:** `load_promptfoo("results.json")` reads an `llm-rubric` (or other) judge's
-verdicts and the pass/fail ratings you gave in Promptfoo's web viewer. See
+verdicts and the pass/fail ratings you gave in Promptfoo's web viewer. Add `human="expected_label"`
+to read labels from your tests' metadata instead. See
 [docs/integrations/promptfoo.md](docs/integrations/promptfoo.md).
 
 **From Inspect:** `load_inspect("log.eval", human="human")` reads a model grader's verdicts and the

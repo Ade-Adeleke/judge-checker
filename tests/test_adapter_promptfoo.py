@@ -259,6 +259,76 @@ def test_rows_without_grades_and_structured_output(tmp_path: Path) -> None:
     assert results.items[0].output == '{"reply": "Está en camino"}'
 
 
+def labelled(test: int, prompt: int, components: list[dict[str, Any]], label: Any) -> Any:
+    """A row whose test has the human label in its metadata, as Promptfoo's judge guide does."""
+    result = row(test, prompt, components)
+    result["testCase"]["metadata"] = {"split": "golden", "expected_label": label}
+    result["response"]["output"] = f"Fixed answer {test}"  # the guide's echo provider
+    # A provider can overwrite this copy, so it must not be read.
+    result["metadata"] = {"expected_label": "from the provider"}
+    return result
+
+
+@pytest.mark.parametrize("write", WRITERS)
+def test_labels_from_test_metadata(tmp_path: Path, write: Any) -> None:
+    unlabelled = labelled(2, 0, [judged(True)], None)
+    del unlabelled["testCase"]["metadata"]["expected_label"]
+    rows = [
+        labelled(0, 0, [judged(True)], "fail"),
+        labelled(1, 0, [judged(False)], "Pass"),
+        unlabelled,
+    ]
+    path = write(tmp_path / "results.json", rows)
+    results = load_promptfoo(path, human="expected_label")
+    assert [v.label for v in results.verdicts] == [1, 0, 1]
+    np.testing.assert_array_equal(results.labels.matrix[:, 0], [0, 1, np.nan])
+    assert results.unrated == ["test-2-prompt-0"]
+    assert results.n_rated == 2
+    assert load_promptfoo(path).n_rated == 0  # without `human`, only manual ratings count
+
+
+def test_metadata_labels_replace_manual_ratings(tmp_path: Path) -> None:
+    rated = labelled(0, 0, [judged(True), judged(True, "human"), judged(True, "human")], False)
+    results = load_rows(tmp_path, [rated], human="expected_label")
+    assert results.labels.matrix.tolist() == [[0.0]]
+
+
+def test_metadata_labels_do_not_hide_a_row_without_a_verdict(tmp_path: Path) -> None:
+    failed = labelled(0, 1, [], "pass")
+    failed["failureReason"] = 2
+    rows = [labelled(0, 0, [grader_error()], "pass"), failed]
+    results = load_rows(tmp_path, rows, human="expected_label")
+    assert (results.judge_errors, results.errored) == (["test-0-prompt-0"], ["test-0-prompt-1"])
+    assert results.labels.n_items == 0
+
+
+def test_one_metadata_label_cannot_cover_different_outputs(tmp_path: Path) -> None:
+    same = [labelled(0, 0, [judged(True)], "pass"), labelled(0, 1, [judged(False)], "pass")]
+    assert load_rows(tmp_path, same, human="expected_label").n_rated == 2
+    providers = [same[0], {**same[1], "response": {"output": "Another answer"}}]
+    # Repeats of one test have their own testIdx and share a repeatGroupId.
+    repeats = [labelled(1, 0, [judged(True)], "pass"), labelled(2, 0, [judged(True)], "pass")]
+    for rows, ids in [
+        (providers, "test-0-prompt-0 and test-0-prompt-1"),
+        (repeats, "test-1-prompt-0 and test-2-prompt-0"),
+    ]:
+        with pytest.raises(InputError, match=f"{ids} .*different outputs"):
+            load_rows(tmp_path, rows, human="expected_label")
+    for r in repeats:
+        r["testCase"]["metadata"] = {"other": 1}
+    # Without a label there is nothing to misapply.
+    rows = [labelled(0, 0, [judged(True)], "pass"), *repeats]
+    assert load_rows(tmp_path, rows, human="expected_label").n_rated == 1
+
+
+def test_bad_metadata_labels_are_errors(tmp_path: Path) -> None:
+    rows = [labelled(0, 0, [judged(True)], "good")]
+    with pytest.raises(InputError, match="test-0-prompt-0 metadata 'expected_label': label 'good'"):
+        load_rows(tmp_path, rows, human="expected_label")
+    with pytest.raises(InputError, match=r"no test has 'label' .*found: expected_label, split\)"):
+        load_rows(tmp_path, rows, human="label")
+
+
 def test_every_row_errored_is_reported(tmp_path: Path) -> None:
     results = load_rows(tmp_path, [errored(0, 0), errored(0, 1)])
     assert results.errored == ["test-0-prompt-0", "test-0-prompt-1"]

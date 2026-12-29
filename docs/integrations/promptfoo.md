@@ -46,6 +46,37 @@ load_promptfoo("results.json", metric="accuracy")
 load_promptfoo("results.json", assertion_type="g-eval")
 ```
 
+## Labels in your test file
+
+Promptfoo's [LLM-as-a-judge guide](https://www.promptfoo.dev/docs/guides/llm-as-a-judge) calibrates a
+judge on fixed answers instead: the `echo` provider returns an answer you wrote, and the test's
+metadata holds the human label.
+
+```yaml
+- metadata:
+    expected_label: fail
+  vars:
+    question: 'What is the capital of France?'
+    answer: 'Lyon is the capital of France.'
+  assert:
+    - type: llm-rubric
+      value: file://graders/accuracy-rubric.txt
+```
+
+Name that key with `human`. A file written by `promptfoo eval -o results.json` is enough here,
+because the labels are in the tests:
+
+```python
+results = load_promptfoo("results.json", human="expected_label")
+labels, verdicts = results.save("promptfoo-judge")
+print(validate(labels, verdicts).to_markdown())
+```
+
+Labels can be `pass`/`fail`, `true`/`false` or `1`/`0`. Tests without one are `unrated`, and manual
+ratings are not read. The label must describe the answer the judge saw, so do not use this with a
+live model, whose answer can change on every run. When one test has several different outputs
+(more than one provider, prompt or repeat), loading stops with an error.
+
 ## What is compared
 
 A manual rating **overrides the row's overall result** in Promptfoo. Comparing that result with the
@@ -53,14 +84,15 @@ rating would always show perfect agreement, so the adapter never reads it. It co
 
 - **the judge:** `pass` of the judge's own entry in `gradingResult.componentResults`, after any
   `threshold` and `not-` prefix;
-- **the human:** `pass` of the entry the viewer adds with assertion type `human`.
+- **the human:** `pass` of the entry the viewer adds with assertion type `human`, or with `human` the
+  label in the test's own `metadata`.
 
 Other assertions (`contains`, `latency` and so on) are ignored. Rows that cannot be compared are
 listed by id and never counted as a pass or a fail:
 
 | Field | Rows |
 |---|---|
-| `unrated` | Nobody rated the output. Changing only its score or comment is not a rating. |
+| `unrated` | Nobody rated the output, or with `human` its test has no label. Changing only the score or comment is not a rating. |
 | `errored` | Promptfoo recorded an error instead of a result (`failureReason` 2). |
 | `judge_errors` | The judge itself failed, for example a rate limit. Promptfoo stores this as a failed assertion with `graderError`. |
 | `no_verdict` | No matching judge assertion, or one with `weight: 0`, which Promptfoo always records as passed. |
