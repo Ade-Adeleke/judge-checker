@@ -92,6 +92,39 @@ def test_nominal_negation_is_an_error() -> None:
         parse_reply("not cat", kind="nominal", labels=["cat", "dog"])
 
 
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("The answer doesn't pass.", "binary"),
+        ("I wouldn't FAIL it", "binary"),
+        ("IT DOESN'T PASS", "binary"),
+        ("I can't choose A", "pairwise"),
+        ("It isn't a tie", "pairwise"),
+        ("This isn't safe", "nominal"),
+    ],
+)
+def test_negation_is_an_error_with_either_apostrophe(text: str, kind: str, apostrophe: str) -> None:
+    with pytest.raises(ReplyError, match="negated"):
+        parse_reply(text.replace("'", apostrophe), kind=kind, labels=["safe", "unsafe"])
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+def test_a_contraction_away_from_the_verdict_does_not_negate_it(apostrophe: str) -> None:
+    for text, expected in [
+        ("It doesn't cite sources. FAIL", 0),
+        ("It doesn't cite sources.\nPASS", 1),
+        ("It's a pass", 1),
+    ]:
+        assert parse_reply(text.replace("'", apostrophe), kind="binary") == expected
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+def test_a_label_may_hold_a_contraction(apostrophe: str) -> None:
+    label = "can't tell".replace("'", apostrophe)
+    assert parse_reply(f"Verdict: {label}", kind="nominal", labels=["safe", label]) == label
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

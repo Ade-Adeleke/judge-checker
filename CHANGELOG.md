@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A verdict negated with a curly apostrophe is now unreadable, as with a straight one (asked once
+  more, then the run stops). Before, "The answer doesn’t pass" was read as a pass, "I can’t choose
+  A" as a vote for A and "This isn’t safe" as `safe`. Verdicts already in the cache keep the label
+  they were read with, so rerun with `--no-cache` or a new `--cache-dir` if your judge explains its
+  verdicts. Contributed by @gvdnikhil.
+
 ## [0.6.0] - 2026-12-28
 
 ### Added
