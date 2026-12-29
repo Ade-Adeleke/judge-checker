@@ -23,6 +23,10 @@ Every eval tool asks an LLM for a score. judge-checker tells you whether to beli
 
 ## Quick start
 
+Before you install, consider starring the project on GitHub, which helps other people find it.
+
+<a href="https://github.com/Ade-Adeleke/judge-checker"><img alt="The Star button is at the top right of the judge-checker page on GitHub" src="https://raw.githubusercontent.com/Ade-Adeleke/judge-checker/main/docs/images/star.svg" width="860"></a>
+
 You have human labels and verdicts your judge already produced (no LLM calls needed).
 
 ```bash
