@@ -11,6 +11,7 @@ from judge_checker.stats.categorical import CategoricalAgreement
 
 if TYPE_CHECKING:
     from judge_checker.card import JudgeCard
+    from judge_checker.stats.compare import ComparisonCard
     from judge_checker.stats.reliability import ReliabilityCard
 
 _MAX_MATRIX_CATEGORIES = 12
@@ -23,6 +24,10 @@ def _text(value: str) -> str:
 
 def _number(value: float) -> str:
     return "undefined" if math.isnan(value) else f"{value:.3f}"
+
+
+def _p_value(value: float) -> str:
+    return "undefined" if math.isnan(value) else f"{value:.3g}"
 
 
 def _interval(est: Estimate) -> str:
@@ -398,4 +403,145 @@ def render_reliability(card: ReliabilityCard) -> str:
             f"{_number(t.pass_at_k)} | {_number(t.pass_power_k)} | "
             f"{_number(t.pass_at_k - t.pass_power_k)} |"
         )
+    return "\n".join(lines) + "\n"
+
+
+def render_comparison(card: ComparisonCard) -> str:
+    """Render a judge comparison card as Markdown (deterministic, ends with one newline).
+
+    Examples
+    --------
+    >>> from judge_checker import compare_judges
+    >>> card = compare_judges(
+    ...     "examples/labels.jsonl", "examples/verdicts.jsonl", "examples/verdicts.jsonl",
+    ...     bootstrap=0,
+    ... )
+    >>> render_comparison(card).splitlines()[0]
+    '# Judge comparison: judge_a vs judge_b'
+    """
+    from judge_checker.stats.compare import PairedBinaryComparison
+
+    c = card.comparison
+    pc = c.paired_correctness
+    n_used = pc.n
+    n_excluded = pc.n_excluded
+    level = f"{card.ci_level * 100:g}%"
+    a_name = _text(card.judge_a_id)
+    b_name = _text(card.judge_b_id)
+
+    reasons: list[str] = []
+    if n_excluded:
+        reasons.append(f"{n_excluded} excluded: missing human label")
+    no_consensus = card.n_items_labelled - n_used - n_excluded
+    if no_consensus > 0:
+        reasons.append(f"{no_consensus} excluded: no consensus label")
+    excluded = f" ({'; '.join(reasons)})" if reasons else ""
+
+    if isinstance(c, PairedBinaryComparison):
+        boot_target = "Cohen's kappa difference"
+    else:
+        boot_target = "kappa and alpha differences"
+    if card.bootstrap_resamples:
+        intervals = (
+            f"{level} Newcombe (1998) Method 10 paired Wilson for proportions; "
+            f"paired item bootstrap percentile ({card.bootstrap_resamples} resamples, "
+            f"seed {card.seed}) for {boot_target}"
+        )
+    else:
+        intervals = (
+            f"{level} Newcombe (1998) Method 10 paired Wilson for proportions; "
+            f"no interval for {boot_target} (bootstrap=0)"
+        )
+
+    lines = [
+        f"# Judge comparison: {a_name} vs {b_name}",
+        "",
+        f"- Labels: {_text(card.labels_file)} (annotator: {_text(card.annotator)})",
+        f"- Judge A: {a_name} ({_text(card.verdicts_a_file)})",
+        f"- Judge B: {b_name} ({_text(card.verdicts_b_file)})",
+        f"- Items: {n_used} used of {card.n_items_labelled} labelled{excluded}",
+        f"- Sign convention: difference is {b_name} minus {a_name} (B - A)",
+        f"- Intervals: {intervals}",
+        "",
+        "## Paired comparison",
+        "",
+        f"| Statistic | {a_name} | {b_name} | Difference (B - A) | {level} CI | McNemar p | n |",
+        "|---|---|---|---|---|---|---|",
+    ]
+
+    method_rows: list[tuple[str, Estimate]] = []
+
+    def add_prop(name: str, diff_obj: object) -> None:
+        from judge_checker.stats.compare import PairedProportionDiff
+
+        assert isinstance(diff_obj, PairedProportionDiff)
+        d = diff_obj.difference
+        lines.append(
+            f"| {name} | {_number(diff_obj.judge_a.value)} | {_number(diff_obj.judge_b.value)} "
+            f"| {_number(d.value)} | {_interval(d)} | {_p_value(diff_obj.p_value)} | {d.n} |"
+        )
+        method_rows.append((name, d))
+
+    def add_metric(name: str, diff_obj: object) -> None:
+        from judge_checker.stats.compare import PairedMetricDiff
+
+        assert isinstance(diff_obj, PairedMetricDiff)
+        d = diff_obj.difference
+        lines.append(
+            f"| {name} | {_number(diff_obj.judge_a.value)} | {_number(diff_obj.judge_b.value)} "
+            f"| {_number(d.value)} | {_interval(d)} | - | {d.n} |"
+        )
+        method_rows.append((name, d))
+
+    if isinstance(c, PairedBinaryComparison):
+        add_prop("Percent agreement (not chance-corrected)", c.percent_agreement)
+        add_metric("Cohen's kappa", c.cohen_kappa)
+        add_prop("Sensitivity", c.sensitivity)
+        add_prop("Specificity", c.specificity)
+        add_prop("False-pass rate", c.false_pass_rate)
+        add_prop("False-fail rate", c.false_fail_rate)
+        lines += [
+            "",
+            f"Negative differences for false-pass and false-fail rates mean {b_name} has lower "
+            "error.",
+        ]
+    else:
+        add_prop("Percent agreement (not chance-corrected)", c.percent_agreement)
+        add_metric("Cohen's kappa", c.cohen_kappa)
+        if c.weighted_kappa is not None:
+            add_metric("Weighted kappa (quadratic)", c.weighted_kappa)
+        add_metric(f"Krippendorff's alpha ({c.alpha_level})", c.krippendorff_alpha)
+
+    lines += [
+        "",
+        "## Paired correctness",
+        "",
+        f"| | {b_name} right | {b_name} wrong |",
+        "|---|---|---|",
+        f"| {a_name} right | {pc.both_right} | {pc.only_a_right} |",
+        f"| {a_name} wrong | {pc.only_b_right} | {pc.both_wrong} |",
+        "",
+        "## Inter-judge agreement",
+        "",
+        f"| Statistic | Estimate | {level} CI | n |",
+        "|---|---|---|---|",
+    ]
+    ij = c.inter_judge
+    ij_rows: list[tuple[str, Estimate]] = [
+        ("Percent agreement (not chance-corrected)", ij.percent_agreement),
+        ("Cohen's kappa", ij.cohen_kappa),
+    ]
+    if ij.weighted_kappa is not None:
+        ij_rows.append(("Weighted kappa (quadratic)", ij.weighted_kappa))
+    lines += [f"| {name} | {_number(e.value)} | {_interval(e)} | {e.n} |" for name, e in ij_rows]
+
+    if c.warnings:
+        lines += ["", "## Warnings", ""] + [f"- {_text(w)}" for w in c.warnings]
+    if card.gates:
+        lines += ["", "## Gates", ""]
+        lines += [
+            f"- {'PASS' if g.passed else 'FAIL'} {_text(g.name)} (observed {_number(g.value)})"
+            for g in card.gates
+        ]
+    lines += ["", "## Methods", ""] + [f"- {name}: {_text(e.method)}" for name, e in method_rows]
     return "\n".join(lines) + "\n"

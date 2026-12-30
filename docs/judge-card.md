@@ -10,11 +10,12 @@ absolute paths, so the same inputs, flags and seed always give the same bytes.
 meaning changes. Adding a field does not change it: the optional sections below were
 added without a version change and are left out of the JSON when absent.
 
-`judge-checker report card.json --format md` reads version `"1"` of either card.
-Judge cards omit `card_type`. Reliability cards set it to `"reliability"`.
+`judge-checker report card.json --format md` reads version `"1"` of any card.
+Judge cards omit `card_type`. Comparison cards set it to `"comparison"` and reliability cards
+set it to `"reliability"`.
 An unknown type or a missing or unsupported version exits with code 2.
 A saved failed gate is displayed as a failure, but rendering the report still exits
-successfully. Run `validate` to enforce gates in CI.
+successfully. Run `validate` or `compare` to enforce gates in CI.
 
 ## Fields (JSON)
 
@@ -163,7 +164,30 @@ down, so 0.7996 shows as `0.79` and never as `0.80`.
 message set in the badge's address.
 
 The badge leaves out the card's warnings, the item count, the human agreement and the probe
-results. Link it to the card. A reliability card has no badge (exit code 2).
+results. Link it to the card. Comparison and reliability cards have no badge (exit code 2).
+
+## Judge comparison cards
+
+`judge-checker compare` and `judge_checker.compare_judges()` produce a separate card for
+comparing two judges on the same human-labelled items. Look for `"card_type": "comparison"` in
+JSON. All differences are Judge B minus Judge A (`B - A`).
+
+| Field | Meaning |
+| --- | --- |
+| `card_type` | Always `"comparison"`. |
+| `schema_version` | Comparison card schema, currently `"1"`. |
+| `judge_checker_version` | Package version that wrote the card. |
+| `label_kind` | `binary`, `ordinal`, `nominal` or `pairwise`. |
+| `judge_a_id`, `judge_b_id` | Baseline (A) and candidate (B) judge ids. |
+| `labels_file`, `verdicts_a_file`, `verdicts_b_file` | File base names only (`verdicts_a_file` and `verdicts_b_file` match when both judges come from one multi-judge file). |
+| `annotator`, `n_items_labelled` | Annotator or consensus description, and total items in the labels file. |
+| `ci_level`, `bootstrap_resamples`, `seed` | Confidence level and paired item-level bootstrap settings. |
+| `comparison` | Paired statistics (`scale: "binary"` or `scale: "ordinal"\|"nominal"`): `paired_correctness`, individual `judge_a` and `judge_b` agreements, paired proportion differences (Newcombe Method 10 CI + exact McNemar `p_value`), paired kappa/alpha differences (paired bootstrap CI), `inter_judge` agreement, and `warnings`. |
+| `gates` | One entry per CI gate: `--fail-under-delta-kappa X` adds `delta_weighted_kappa >= X` (ordinal) or `delta_cohen_kappa >= X` (other scales). |
+
+Comparison cards render with `judge-checker report card.json --format md` and `--format html`
+(as well as `card.to_markdown()` and `card.to_html()`). See [Methods](methods.md#comparing-two-judges)
+for the paired estimators and simulation checks.
 
 ## Agent reliability cards
 

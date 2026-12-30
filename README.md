@@ -633,6 +633,41 @@ more passes when padded (300 fail to pass, 0 pass to fail)
 and the planned-calls line work for custom probes too. Methods are in
 [docs/methods.md](docs/methods.md#bias-probes).
 
+## Comparing two judges
+
+When choosing between two judge prompts or models evaluated on the same human-labelled items,
+`judge-checker compare` runs paired statistical tests rather than comparing independent
+intervals. Every difference is **Judge B minus Judge A** (`B - A`):
+
+```bash
+judge-checker compare --labels labels.jsonl \
+  --verdicts-a baseline.jsonl --verdicts-b candidate.jsonl \
+  --fail-under-delta-kappa 0.0
+```
+
+If both judges live in one file with a `judge_id` column, pass `--verdicts all_verdicts.jsonl`
+(add `--judge-a NAME --judge-b NAME` when the file has more than two judges). All four scales
+(`binary`, `ordinal`, `nominal`, `pairwise`) and multi-annotator consensus work as in
+`validate`.
+
+In Python:
+
+```python
+from judge_checker import compare_judges
+
+card = compare_judges("labels.jsonl", "baseline.jsonl", "candidate.jsonl")
+diff = card.comparison.cohen_kappa.difference
+print(f"delta kappa {diff.value:+.3f} (95% CI {diff.ci_low:+.3f} to {diff.ci_high:+.3f})")
+print(f"McNemar exact p = {card.comparison.percent_agreement.p_value:.4g}")
+```
+
+Proportion differences (percent agreement, and for binary judges sensitivity, specificity,
+false-pass and false-fail rates) report exact two-sided McNemar p-values and Newcombe (1998)
+Method 10 paired Wilson score intervals; kappa and alpha differences use a seeded paired
+item-level bootstrap. `--fail-under-delta-kappa X` gates CI runs on `delta_weighted_kappa`
+(ordinal) or `delta_cohen_kappa` (other scales). Saved comparison cards render with
+`judge-checker report card.json --format md|html`. See [docs/methods.md](docs/methods.md#comparing-two-judges).
+
 ## Agent reliability from repeated trials
 
 Give each attempt its own row in `trials.csv` (or a JSONL object with the same fields).
@@ -682,7 +717,7 @@ judge-checker report results/card.json --format html > report.html
 ```
 
 Markdown is the default. The HTML file works offline and can be printed from a browser. In
-Python, `to_html()` on a judge or reliability card gives the same page.
+Python, `to_html()` on a judge, comparison or reliability card gives the same page.
 See [the card schema](docs/judge-card.md#schema-version) for compatible inputs.
 
 ## What is measured

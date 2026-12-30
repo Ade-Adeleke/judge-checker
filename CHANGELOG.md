@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Paired statistical comparison of two judges evaluated on the same human-labelled items
+  (`judge-checker compare`, `compare_judges`, `compare_binary`, `compare_categorical`,
+  `mcnemar_exact`, `newcombe_paired_interval`, `ComparisonCard`). Reports exact two-sided
+  McNemar p-values and Newcombe (1998) Method 10 paired Wilson intervals for proportion
+  differences, seeded paired item-level bootstrap intervals for Cohen's kappa, quadratic
+  weighted kappa and Krippendorff's alpha differences, inter-judge agreement, optional
+  `--fail-under-delta-kappa` CI gating, and Markdown/HTML rendering via `judge-checker report`
+  across binary, ordinal, nominal and pairwise scales. Contributed by @yisuanwang.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added
