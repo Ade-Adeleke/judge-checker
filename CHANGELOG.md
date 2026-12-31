@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A judge's reply cut off at `max_tokens` is now unreadable (asked once more, then the run stops
+  with an error that says to raise `max_tokens`). Before, "Let me check. A weak answer would fail",
+  cut off there, was read as a fail. Verdicts already in the cache keep the label they were read
+  with, so rerun with `--no-cache` or a new `--cache-dir` if your judge's replies may have been cut
+  off (#107). Contributed by @tundelayi.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added
