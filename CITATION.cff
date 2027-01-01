@@ -15,9 +15,9 @@ authors:
     family-names: Celekli
   - given-names: 朗宁
     family-names: 张
-version: "0.7.0"
+version: "0.7.1"
 doi: 10.5281/zenodo.25670838
-date-released: "2026-12-29"
+date-released: "2027-01-01"
 license: Apache-2.0
 repository-code: "https://github.com/Ade-Adeleke/judge-checker"
 repository-artifact: "https://pypi.org/project/judge-checker/"

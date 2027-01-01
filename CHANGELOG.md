@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-01
+
 ### Fixed
 
 - A judge's reply cut off at `max_tokens` is now unreadable (asked once more, then the run stops
