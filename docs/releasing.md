@@ -11,7 +11,7 @@ tests the result.
 2. In `CHANGELOG.md`, change `## [<version>] - unreleased` to the release date. In
    `CITATION.cff`, set `version` to the new version and `date-released` to the same date.
    Commit both.
-   Set the version in the README's `uses: Ade-Adeleke/judge-checker@v<version>` lines too.
+   Set the version in the README's `uses: moshood-adekunjo/judge-checker@v<version>` lines too.
 3. On a clean checkout of `main`, run the release check with `--release`:
 
    ```bash
@@ -33,7 +33,7 @@ tests the result.
 Publishing uses PyPI trusted publishing, so no API token is stored anywhere.
 
 - On PyPI, open the `judge-checker` project, then Publishing, and add a trusted publisher:
-  owner `Ade-Adeleke`, repository `judge-checker`, workflow `publish.yml`, environment `pypi`.
+  owner `moshood-adekunjo`, repository `judge-checker`, workflow `publish.yml`, environment `pypi`.
 - On GitHub, open Settings, then Environments, and create an environment named `pypi`. Required
   reviewers need a paid plan for a private repository; without them, publishing a release
   uploads straight away, so only publish a release when you mean to.
