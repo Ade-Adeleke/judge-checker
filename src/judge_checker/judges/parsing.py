@@ -67,8 +67,10 @@ _RUBRIC = (
     re.compile(r"\d+(?:st|nd|rd|th)\b"),  # ordinals: the 2nd answer
 )
 _QUOTE = 80
-# Spaces (including U+00A0) and hyphens (ASCII, U+2010, U+2011) inside a nominal label.
-_LABEL_SEP = re.compile(r"[\s\u00a0\-\u2010\u2011]+")
+# Hyphens count as separators only between two word characters, so labels such as
+# "A-" and "-1" stay distinct from "A" and "1". Standalone whitespace, including
+# U+00A0, is still collapsed; in Python 3, \s already matches U+00A0.
+_LABEL_SEP = re.compile(r"(?<=\w)[\s\u00a0\-\u2010\u2011]+(?=\w)|\s+")
 _LABEL_SEP_RUN = r"[\s\u00a0\-\u2010\u2011]+"
 _HYPHENS = frozenset("-\u2010\u2011")
 _WORD = re.compile(r"\w")
@@ -181,7 +183,7 @@ def _ordinal(text: str, levels: tuple[int, int] | None) -> int:
 
 
 def _normalize_nominal_label(label: str) -> str:
-    """Return ``label`` with runs of spaces and hyphens collapsed, then casefolded."""
+    """Return ``label`` with interior spaces and hyphens collapsed, then casefolded."""
     return _LABEL_SEP.sub(" ", label).strip().casefold()
 
 
@@ -233,12 +235,7 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
     _check_nominal_labels(labels)
     patterns = [(label, _label_regex(label)) for label in labels]
     for line in reversed(_lines(text)):
-        hits = [
-            (label, match)
-            for label, pattern in patterns
-            for match in pattern.finditer(line)
-            if not _joined_by_hyphen(line, match.start(), match.end())
-        ]
+        hits = [(label, match) for label, pattern in patterns for match in pattern.finditer(line)]
         if not hits:
             continue
         # A label inside a longer one ("correct" in "partially correct") is part of that label.
@@ -252,6 +249,8 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
                 for _, other in hits
             )
         ]
+        if any(_joined_by_hyphen(line, match.start(), match.end()) for _, match in hits):
+            raise ReplyError(f"the label is joined to another word by a hyphen: {_quote(text)}")
         names = sorted({label for label, _ in hits}, key=list(labels).index)
         if len(names) > 1:
             raise ReplyError(
@@ -304,11 +303,11 @@ def parse_reply(
     range given as the score ("Score: 3-4") is an error. Nominal: one of ``labels``. Pairwise: a
     capital A or B, or tie/draw. A nominal label may be written with a hyphen or a different
     space ("partially-correct" for "partially correct"); a label glued to another word by a
-    hyphen ("non-compliant" when the label is "compliant") is not a match. A verdict line that
-    names more than one verdict, or has a negator ("not", "no", "never", "cannot", "without",
-    "hardly") up to three words before the verdict in the same sentence, is an error. With
-    ``pattern``, the first capture group of a case-insensitive search of the whole reply is
-    read by the same rules.
+    hyphen ("non-compliant" when the label is "compliant") raises ``ReplyError``. A verdict
+    line that names more than one verdict, or has a negator ("not", "no", "never", "cannot",
+    "without", "hardly") up to three words before the verdict in the same sentence, is an
+    error. With ``pattern``, the first capture group of a case-insensitive search of the
+    whole reply is read by the same rules.
 
     Raises
     ------

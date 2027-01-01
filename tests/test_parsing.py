@@ -94,7 +94,7 @@ def test_nominal_reads_hyphen_and_space_variants(
     ["non-compliant", "non\u2011compliant", "non--compliant", "compliant-ish"],
 )
 def test_nominal_hyphen_joined_word_is_not_a_label(reply: str) -> None:
-    with pytest.raises(ReplyError):
+    with pytest.raises(ReplyError, match="hyphen"):
         parse_reply(reply, kind="nominal", labels=_COMPLIANT)
 
 
@@ -134,6 +134,49 @@ def test_nominal_colliding_labels_are_an_input_error(labels: list[str]) -> None:
 def test_nominal_mostly_correct_is_not_fuzzy_matched() -> None:
     # Issue #110 leaves words that are not labels, such as "mostly correct", out of scope.
     assert parse_reply("mostly correct", kind="nominal", labels=_PARTIAL) == "correct"
+
+
+@pytest.mark.parametrize(
+    ("reply", "labels", "expected"),
+    [
+        ("Grade: A", ["A", "A-", "B+", "B"], "A"),
+        ("-1", ["-1", "0", "1"], "-1"),
+    ],
+)
+def test_nominal_leading_or_trailing_hyphen_labels_stay_distinct(
+    reply: str, labels: list[str], expected: str
+) -> None:
+    assert parse_reply(reply, kind="nominal", labels=labels) == expected
+
+
+@pytest.mark.parametrize(
+    ("reply", "labels"),
+    [
+        ("Grade: A", ["A-", "B-"]),
+        ("1", ["-1", "0"]),
+    ],
+)
+def test_nominal_leading_or_trailing_hyphen_is_part_of_the_label(
+    reply: str, labels: list[str]
+) -> None:
+    with pytest.raises(ReplyError):
+        parse_reply(reply, kind="nominal", labels=labels)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Is it compliant?\nNo, it is non-compliant.",
+        "Compliant? Non-compliant",
+    ],
+)
+def test_nominal_hyphen_joined_label_is_an_error_even_if_named_elsewhere(reply: str) -> None:
+    with pytest.raises(ReplyError, match="hyphen"):
+        parse_reply(reply, kind="nominal", labels=_COMPLIANT)
+
+
+def test_nominal_hyphenated_reply_matches_spaced_declared_label() -> None:
+    assert parse_reply("non-toxic", kind="nominal", labels=_TOXIC) == "non toxic"
 
 
 @pytest.mark.parametrize(

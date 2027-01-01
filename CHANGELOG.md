@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
   rather than guessed. Labels that differ only in spaces or hyphens are refused. Verdicts
   already in the cache keep the label they were read with, so rerun with `--no-cache` or a new
   `--cache-dir` if your judge's replies may have used hyphens or extra spaces (#110).
+  Contributed by @fanxing1936.
 
 ## [0.7.0] - 2026-12-29
 

@@ -520,9 +520,8 @@ reply is asked again once, so up to two calls per verdict).
 - **Checked before any call.** Unknown or repeated keys, `levels` or `labels` on a kind that
   does not use them, labels that differ only in case, spaces or hyphens, a pairwise prompt
   without both `{{output}}` and `{{output_b}}`, a `temperature` below 0, a `timeout` of 0 or
-  less and a
-  `max_tokens` below 1 are each refused with an error naming the key (and the line, for a
-  repeated key).
+  less and a `max_tokens` below 1 are each refused with an error naming the key (and the
+  line, for a repeated key).
 - **Cost control.** `--max-calls N` stops the run before call N+1 (a retry included); only
   calls not served from the cache count. Finished verdicts stay in the cache, so the same command with a higher cap
   continues where it stopped. `--no-cache` and `--cache-dir DIR` control the cache.

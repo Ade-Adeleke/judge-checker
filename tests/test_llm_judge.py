@@ -291,3 +291,14 @@ def test_invalid_settings_are_refused(options: dict[str, Any], match: str) -> No
     # Issue #17: values that used to be accepted or silently changed.
     with pytest.raises(InputError, match=match):
         make(**options)
+
+
+def test_nominal_labels_with_leading_or_trailing_hyphens_are_accepted() -> None:
+    judge = make(
+        prompt="Grade {{output}}",
+        kind="nominal",
+        labels=["A", "A-", "B+", "B"],
+    )
+    assert judge.labels == ["A", "A-", "B+", "B"]
+    signed = make(prompt="Score {{output}}", kind="nominal", labels=["-1", "0", "1"])
+    assert signed.labels == ["-1", "0", "1"]
