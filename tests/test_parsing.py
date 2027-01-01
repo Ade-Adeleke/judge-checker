@@ -62,6 +62,80 @@ def test_nominal() -> None:
         parse_reply("cat or dog", kind="nominal", labels=["cat", "dog"])
 
 
+# Isolated fixtures so a longer containing label cannot hide a hyphen or spacing miss.
+_PARTIAL = ["correct", "partially correct", "incorrect"]
+_YORK = ["York", "New York"]
+_TOPIC = ["topic", "off-topic"]
+_TOXIC = ["toxic", "non toxic"]
+_COMPLIANT = ["compliant", "violation"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "labels", "expected"),
+    [
+        ("partially-correct", _PARTIAL, "partially correct"),
+        ("partially  correct", _PARTIAL, "partially correct"),
+        ("partially\u00a0correct", _PARTIAL, "partially correct"),
+        ("partially\u2010correct", _PARTIAL, "partially correct"),
+        ("partially\u2011correct", _PARTIAL, "partially correct"),
+        ("New-York", _YORK, "New York"),
+        ("off topic", _TOPIC, "off-topic"),
+        ("non-toxic", _TOXIC, "non toxic"),
+    ],
+)
+def test_nominal_reads_hyphen_and_space_variants(
+    reply: str, labels: list[str], expected: str
+) -> None:
+    assert parse_reply(reply, kind="nominal", labels=labels) == expected
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["non-compliant", "non\u2011compliant", "non--compliant", "compliant-ish"],
+)
+def test_nominal_hyphen_joined_word_is_not_a_label(reply: str) -> None:
+    with pytest.raises(ReplyError):
+        parse_reply(reply, kind="nominal", labels=_COMPLIANT)
+
+
+def test_nominal_hyphenated_label_matches_when_declared() -> None:
+    labels = ["non-compliant", "compliant", "violation"]
+    assert parse_reply("non-compliant", kind="nominal", labels=labels) == "non-compliant"
+    assert parse_reply("Verdict: non-compliant", kind="nominal", labels=labels) == "non-compliant"
+
+
+@pytest.mark.parametrize(
+    ("reply", "labels", "expected"),
+    [
+        ("Grade: A - good", ["good", "poor"], "good"),
+        ("correct - the answer matches", ["correct", "incorrect"], "correct"),
+        ("Verdict: correct — matches rubric", ["correct", "incorrect"], "correct"),
+    ],
+)
+def test_nominal_spaced_punctuation_dash_still_parses(
+    reply: str, labels: list[str], expected: str
+) -> None:
+    assert parse_reply(reply, kind="nominal", labels=labels) == expected
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ["non-toxic", "non toxic"],
+        ["partially correct", "partially  correct"],
+        ["off-topic", "off\u2011topic"],
+    ],
+)
+def test_nominal_colliding_labels_are_an_input_error(labels: list[str]) -> None:
+    with pytest.raises(InputError, match="spaces or hyphens"):
+        parse_reply("anything", kind="nominal", labels=labels)
+
+
+def test_nominal_mostly_correct_is_not_fuzzy_matched() -> None:
+    # Issue #110 leaves words that are not labels, such as "mostly correct", out of scope.
+    assert parse_reply("mostly correct", kind="nominal", labels=_PARTIAL) == "correct"
+
+
 @pytest.mark.parametrize(
     ("text", "expected"), [("A", "A"), ("b", "B"), ("tie", "tie"), ("Tie.", "tie")]
 )

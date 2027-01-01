@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 - A nominal judge reply naming a label that contains another label, such as "partially correct"
   when "correct" is also a label, is now read as the longer label. Before, it was rejected as
   naming several labels. Contributed by @Nafay-0.
+- A nominal judge reply that writes a label with a hyphen or a different space, such as
+  "partially-correct" for "partially correct", is now read as that label. A label joined to
+  another word by a hyphen, such as "non-compliant" when "compliant" is a label, is unreadable
+  rather than guessed. Labels that differ only in spaces or hyphens are refused. Verdicts
+  already in the cache keep the label they were read with, so rerun with `--no-cache` or a new
+  `--cache-dir` if your judge's replies may have used hyphens or extra spaces (#110).
 
 ## [0.7.0] - 2026-12-29
 

@@ -507,7 +507,8 @@ reply is asked again once, so up to two calls per verdict).
   are ignored: pass/fail (or a line that is only yes/no, true/false or 1/0) for binary, the one
   whole number left after rubric text such as "1-5" or "/5" for ordinal (inside
   `levels: [1, 5]`; with a minus sign if the levels start below 0), one of `labels: [...]` for
-  nominal (the longer one when it contains another, as in "partially correct" and "correct"),
+  nominal (the longer one when it contains another, as in "partially correct" and "correct";
+  a hyphen or extra space in the reply still matches, as in "partially-correct"),
   a capital A or B, or tie/draw, for pairwise. A verdict line that names both verdicts,
   negates one ("this is not a pass") or gives a range as the score ("Overall: 3-4") is not
   guessed: the judge is asked once more, then the run stops with an error naming the item.
@@ -517,8 +518,9 @@ reply is asked again once, so up to two calls per verdict).
   judge's `kind` and its ordinal scale comes from the judge's `levels`, so `--levels` is
   refused with `--judge`.
 - **Checked before any call.** Unknown or repeated keys, `levels` or `labels` on a kind that
-  does not use them, labels that differ only in case, a pairwise prompt without both
-  `{{output}}` and `{{output_b}}`, a `temperature` below 0, a `timeout` of 0 or less and a
+  does not use them, labels that differ only in case, spaces or hyphens, a pairwise prompt
+  without both `{{output}}` and `{{output_b}}`, a `temperature` below 0, a `timeout` of 0 or
+  less and a
   `max_tokens` below 1 are each refused with an error naming the key (and the line, for a
   repeated key).
 - **Cost control.** `--max-calls N` stops the run before call N+1 (a retry included); only

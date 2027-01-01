@@ -277,6 +277,12 @@ def test_malformed_response_message_never_shows_values() -> None:
         ({"labels": ["a", "b"]}, "labels only applies to nominal"),
         ({"kind": "nominal", "labels": ["Cat", "cat"]}, "differ only in case"),
         ({"kind": "nominal", "labels": ["cat", "cat"]}, "differ only in case"),
+        ({"kind": "nominal", "labels": ["non-toxic", "non toxic"]}, "spaces or hyphens"),
+        (
+            {"kind": "nominal", "labels": ["partially correct", "partially  correct"]},
+            "spaces or hyphens",
+        ),
+        ({"kind": "nominal", "labels": ["off-topic", "off\u2011topic"]}, "spaces or hyphens"),
         ({"kind": "pairwise"}, r"\{\{output_b\}\}"),
         ({"kind": "pairwise", "prompt": "B: {{output_b}}"}, r"\{\{output\}\}"),
     ],
