@@ -25,7 +25,7 @@ Completion = Callable[..., Any]
 _KINDS = ("binary", "ordinal", "nominal", "pairwise")
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _FIELDS = ("input", "output", "output_b", "reference")
-_ATTEMPTS = 2  # one retry for an empty or unreadable reply
+_ATTEMPTS = 2  # one retry for an empty, cut-off or unreadable reply
 _SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
 _MIN_SECRET = 8
 
@@ -88,15 +88,22 @@ def _describe(value: Any) -> str:
     return "None" if value is None else type(value).__name__
 
 
+def _get(obj: Any, key: str) -> Any:
+    return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+
+def _cut_off(response: Any) -> bool:
+    """Say whether the provider stopped the reply at the token limit."""
+    choices = _get(response, "choices")
+    return bool(choices) and _get(choices[0], "finish_reason") == "length"
+
+
 def _content(response: Any) -> str | None:
     """Return ``choices[0].message.content`` of a dict- or object-shaped response.
 
     ``None`` means a well-formed response with no text (an empty reply, worth asking again).
     A response of the wrong shape raises ``ValueError`` naming the shape, never its values.
     """
-
-    def get(obj: Any, key: str) -> Any:
-        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
 
     def wrong(problem: str) -> ValueError:
         return ValueError(
@@ -106,17 +113,17 @@ def _content(response: Any) -> str | None:
 
     if response is None or isinstance(response, str | bytes | int | float | list):
         raise wrong(f"got {_describe(response)}")
-    choices = get(response, "choices")
+    choices = _get(response, "choices")
     if choices is None:
         raise wrong(f"it has no choices (got {_describe(response)})")
     if not isinstance(choices, list | tuple):
         raise wrong(f"choices is {type(choices).__name__}, not a list")
     if not choices:
         return None
-    message = get(choices[0], "message")
+    message = _get(choices[0], "message")
     if message is None or isinstance(message, str | bytes | int | float | list):
         raise wrong(f"choices[0] has no message (got {_describe(choices[0])})")
-    content = get(message, "content")
+    content = _get(message, "content")
     if content is None or isinstance(content, str):
         return content
     raise wrong(f"choices[0].message.content is {type(content).__name__}, not text")
@@ -127,9 +134,9 @@ class LLMJudge:
 
     ``prompt`` uses ``{{input}}``, ``{{output}}``, ``{{reference}}`` and (pairwise only, where
     both responses must appear) ``{{output_b}}``. The provider seed for run ``n`` is
-    ``seed + n``, so repeated runs are not forced to be identical. An empty or unreadable reply
-    is asked again once, then raises :class:`JudgeError`; a response that is not a chat
-    completion raises at once.
+    ``seed + n``, so repeated runs are not forced to be identical. An empty, cut-off or
+    unreadable reply is asked again once, then raises :class:`JudgeError`; a response that is
+    not a chat completion raises at once.
 
     The API key is read by LiteLLM from the environment under the provider's standard name
     (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY`` and so on), so ``api_key_env`` must be that
@@ -302,6 +309,12 @@ class LLMJudge:
                 failure = self._scrub(str(error))
             if failure is not None:  # the wrong shape will not change on a retry
                 raise JudgeError(f"{where}: {failure}")
+            if _cut_off(response):
+                problem = (
+                    f"the reply was cut off at max_tokens={self.max_tokens}; raise max_tokens "
+                    "(every item will be asked again)"
+                )
+                continue
             if not text or not text.strip():
                 problem = "the model returned an empty reply"
                 continue
