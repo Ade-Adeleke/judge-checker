@@ -277,6 +277,12 @@ def test_malformed_response_message_never_shows_values() -> None:
         ({"labels": ["a", "b"]}, "labels only applies to nominal"),
         ({"kind": "nominal", "labels": ["Cat", "cat"]}, "differ only in case"),
         ({"kind": "nominal", "labels": ["cat", "cat"]}, "differ only in case"),
+        ({"kind": "nominal", "labels": ["non-toxic", "non toxic"]}, "spaces or hyphens"),
+        (
+            {"kind": "nominal", "labels": ["partially correct", "partially  correct"]},
+            "spaces or hyphens",
+        ),
+        ({"kind": "nominal", "labels": ["off-topic", "off\u2011topic"]}, "spaces or hyphens"),
         ({"kind": "pairwise"}, r"\{\{output_b\}\}"),
         ({"kind": "pairwise", "prompt": "B: {{output_b}}"}, r"\{\{output\}\}"),
     ],
@@ -285,3 +291,14 @@ def test_invalid_settings_are_refused(options: dict[str, Any], match: str) -> No
     # Issue #17: values that used to be accepted or silently changed.
     with pytest.raises(InputError, match=match):
         make(**options)
+
+
+def test_nominal_labels_with_leading_or_trailing_hyphens_are_accepted() -> None:
+    judge = make(
+        prompt="Grade {{output}}",
+        kind="nominal",
+        labels=["A", "A-", "B+", "B"],
+    )
+    assert judge.labels == ["A", "A-", "B+", "B"]
+    signed = make(prompt="Score {{output}}", kind="nominal", labels=["-1", "0", "1"])
+    assert signed.labels == ["-1", "0", "1"]

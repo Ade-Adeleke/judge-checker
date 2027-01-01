@@ -67,6 +67,13 @@ _RUBRIC = (
     re.compile(r"\d+(?:st|nd|rd|th)\b"),  # ordinals: the 2nd answer
 )
 _QUOTE = 80
+# Hyphens count as separators only between two word characters, so labels such as
+# "A-" and "-1" stay distinct from "A" and "1". Standalone whitespace, including
+# U+00A0, is still collapsed; in Python 3, \s already matches U+00A0.
+_LABEL_SEP = re.compile(r"(?<=\w)[\s\u00a0\-\u2010\u2011]+(?=\w)|\s+")
+_LABEL_SEP_RUN = r"[\s\u00a0\-\u2010\u2011]+"
+_HYPHENS = frozenset("-\u2010\u2011")
+_WORD = re.compile(r"\w")
 
 
 class ReplyError(ValueError):
@@ -175,15 +182,60 @@ def _ordinal(text: str, levels: tuple[int, int] | None) -> int:
     raise ReplyError(f"no score in the reply: {_quote(text)}")
 
 
+def _normalize_nominal_label(label: str) -> str:
+    """Return ``label`` with interior spaces and hyphens collapsed, then casefolded."""
+    return _LABEL_SEP.sub(" ", label).strip().casefold()
+
+
+def _check_nominal_labels(labels: Sequence[str]) -> None:
+    """Raise ``InputError`` if two labels collide after space, hyphen and case folding."""
+    seen: dict[str, str] = {}
+    for label in labels:
+        key = _normalize_nominal_label(label)
+        if key in seen:
+            raise InputError(
+                f"labels {list(labels)} repeat or differ only in case, spaces or hyphens; "
+                "replies are read without regard to case, spaces or hyphens, so give each "
+                "label once"
+            )
+        seen[key] = label
+
+
+def _label_regex(label: str) -> re.Pattern[str]:
+    """Match ``label`` as a whole word, allowing any run of spaces or hyphens between parts."""
+    parts = [part for part in _LABEL_SEP.split(label) if part]
+    body = _LABEL_SEP_RUN.join(re.escape(part) for part in parts) if parts else re.escape(label)
+    return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
+
+
+def _joined_by_hyphen(line: str, start: int, end: int) -> bool:
+    """Say whether the span ``line[start:end]`` is glued to another word by a hyphen.
+
+    ``non-compliant`` and ``compliant-ish`` are joined; ``correct - the answer`` is not,
+    because the dash is spaced off as punctuation.
+    """
+    left = start - 1
+    if left >= 0 and line[left] in _HYPHENS:
+        while left >= 0 and line[left] in _HYPHENS:
+            left -= 1
+        if left >= 0 and _WORD.match(line[left]):
+            return True
+    right = end
+    if right < len(line) and line[right] in _HYPHENS:
+        while right < len(line) and line[right] in _HYPHENS:
+            right += 1
+        if right < len(line) and _WORD.match(line[right]):
+            return True
+    return False
+
+
 def _nominal(text: str, labels: Sequence[str] | None) -> str:
     if not labels:
         raise InputError("a nominal judge needs labels, for example labels: [cat, dog]")
+    _check_nominal_labels(labels)
+    patterns = [(label, _label_regex(label)) for label in labels]
     for line in reversed(_lines(text)):
-        hits = [
-            (label, match)
-            for label in labels
-            for match in re.finditer(rf"(?<!\w){re.escape(label)}(?!\w)", line, re.IGNORECASE)
-        ]
+        hits = [(label, match) for label, pattern in patterns for match in pattern.finditer(line)]
         if not hits:
             continue
         # A label inside a longer one ("correct" in "partially correct") is part of that label.
@@ -197,6 +249,8 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
                 for _, other in hits
             )
         ]
+        if any(_joined_by_hyphen(line, match.start(), match.end()) for _, match in hits):
+            raise ReplyError(f"the label is joined to another word by a hyphen: {_quote(text)}")
         names = sorted({label for label, _ in hits}, key=list(labels).index)
         if len(names) > 1:
             raise ReplyError(
@@ -247,17 +301,21 @@ def parse_reply(
     the one whole number left after rubric text (1-5, 1 to 5, /5, out of 5, 1 = poor, 2nd) is
     removed; it must lie in ``levels``, and has a minus sign only if ``levels`` start below 0. A
     range given as the score ("Score: 3-4") is an error. Nominal: one of ``labels``. Pairwise: a
-    capital A or B, or tie/draw. A verdict line that names more than one verdict, or has a
-    negator ("not", "no", "never", "cannot", "without", "hardly") up to three words before the
-    verdict in the same sentence, is an error. With ``pattern``, the first capture group of a
-    case-insensitive search of the whole reply is read by the same rules.
+    capital A or B, or tie/draw. A nominal label may be written with a hyphen or a different
+    space ("partially-correct" for "partially correct"); a label glued to another word by a
+    hyphen ("non-compliant" when the label is "compliant") raises ``ReplyError``. A verdict
+    line that names more than one verdict, or has a negator ("not", "no", "never", "cannot",
+    "without", "hardly") up to three words before the verdict in the same sentence, is an
+    error. With ``pattern``, the first capture group of a case-insensitive search of the
+    whole reply is read by the same rules.
 
     Raises
     ------
     ReplyError
         If the reply holds no single clear verdict.
     InputError
-        If ``pattern`` has no capture group, or ``levels``/``labels`` are missing.
+        If ``pattern`` has no capture group, ``levels``/``labels`` are missing, or two
+        ``labels`` differ only in case, spaces or hyphens.
 
     Examples
     --------

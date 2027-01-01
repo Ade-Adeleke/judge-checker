@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from judge_checker.errors import CallLimitError, InputError, JudgeError
-from judge_checker.judges.parsing import ReplyError, parse_reply
+from judge_checker.judges.parsing import ReplyError, _check_nominal_labels, parse_reply
 from judge_checker.models import Item, Verdict
 
 __all__ = ["Completion", "LLMJudge", "placeholders", "render_prompt"]
@@ -155,9 +155,9 @@ class LLMJudge:
     ------
     InputError
         For settings that cannot work: an unknown kind or placeholder, ``levels`` or
-        ``labels`` on a kind that does not use them, labels that differ only in case, a
-        ``temperature`` below 0, a ``timeout`` of 0 or less, ``max_tokens`` below 1, or an
-        unset ``api_key_env``.
+        ``labels`` on a kind that does not use them, labels that differ only in case, spaces
+        or hyphens, a ``temperature`` below 0, a ``timeout`` of 0 or less, ``max_tokens``
+        below 1, or an unset ``api_key_env``.
 
     Examples
     --------
@@ -213,11 +213,8 @@ class LLMJudge:
             raise InputError(f"levels only applies to ordinal judges, not {kind}; remove it")
         if labels and kind != "nominal":
             raise InputError(f"labels only applies to nominal judges, not {kind}; remove it")
-        if labels and len({label.casefold() for label in labels}) < len(labels):
-            raise InputError(
-                f"labels {list(labels)} repeat or differ only in case; replies are read "
-                "without regard to case, so give each label once"
-            )
+        if labels:
+            _check_nominal_labels(labels)
         _check_range(temperature, "temperature", "must be 0 or more", lambda v: v >= 0)
         _check_range(timeout, "timeout", "must be more than 0 seconds", lambda v: v > 0)
         _check_range(max_tokens, "max_tokens", "must be 1 or more", lambda v: v >= 1)

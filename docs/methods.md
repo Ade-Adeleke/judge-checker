@@ -219,8 +219,13 @@ error, never a guess.
   "Score - 1" is 1, since the dash there separates; "- 1" and "Score-1" could be either and are
   rejected. On other scales a minus sign is ignored.
 - Nominal: exactly one of `labels`, matched as a whole word, case-insensitively.
-  When one label is inside a longer one, the longer one is read ("partially correct" with
-  the labels "correct" and "partially correct").
+  Spaces and hyphens between word characters in a label may be written as any run of spaces
+  or hyphens ("partially-correct" is read as "partially correct"). A hyphen that starts or
+  ends a label, as in "A-" or "-1", stays part of the label. A label joined to another word
+  by a hyphen ("non-compliant" when the label is "compliant") raises an error. When one label
+  is inside a longer one, the longer one is read ("partially correct" with the labels
+  "correct" and "partially correct"). Labels that differ only in case, spaces or hyphens are
+  refused.
 - Pairwise: a capital A or B standing alone (so the article "a" is not a vote), a line that is
   only a, b or tie, or the words tie, tied or draw.
 - A verdict line that names more than one verdict, or has a negator ("not", "no", "never", "cannot",
