@@ -56,8 +56,8 @@ implementation against the cited source and the test against the reference resul
 Link the source and point to the test in your pull request.
 
 Review time varies. For example, the maintainer responded to
-[#84](https://github.com/Ade-Adeleke/judge-checker/pull/84) in about an hour and
-[#82](https://github.com/Ade-Adeleke/judge-checker/pull/82) in about 15 hours.
+[#84](https://github.com/moshood-adekunjo/judge-checker/pull/84) in about an hour and
+[#82](https://github.com/moshood-adekunjo/judge-checker/pull/82) in about 15 hours.
 These examples give a sense of timing without promising a deadline. Allow extra
 time for revisions before merge.
 
@@ -74,4 +74,4 @@ You are listed as an author only if you want to be, under the name you choose, o
 and affiliation. New authors are added in the next release after they agree. The maintainer comes first,
 then other authors in alphabetical order by family name. Borderline cases are the maintainer's call; if you
 think your work qualifies, just ask. Questions are welcome in
-[the discussion](https://github.com/Ade-Adeleke/judge-checker/discussions/79).
+[the discussion](https://github.com/moshood-adekunjo/judge-checker/discussions/79).

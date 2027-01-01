@@ -56,10 +56,10 @@ judge-checker = "judge_checker.cli:app"
 
 [project.urls]
 Homepage = "https://judge-checker.dev"
-Documentation = "https://github.com/Ade-Adeleke/judge-checker/tree/main/docs"
-Changelog = "https://github.com/Ade-Adeleke/judge-checker/blob/main/CHANGELOG.md"
-Repository = "https://github.com/Ade-Adeleke/judge-checker"
-Issues = "https://github.com/Ade-Adeleke/judge-checker/issues"
+Documentation = "https://github.com/moshood-adekunjo/judge-checker/tree/main/docs"
+Changelog = "https://github.com/moshood-adekunjo/judge-checker/blob/main/CHANGELOG.md"
+Repository = "https://github.com/moshood-adekunjo/judge-checker"
+Issues = "https://github.com/moshood-adekunjo/judge-checker/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/judge_checker"]

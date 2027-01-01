@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The repository is now `moshood-adekunjo/judge-checker`, because the owner's GitHub username changed.
+  If your workflow uses `Ade-Adeleke/judge-checker@v0.7.1`, change it to
+  `moshood-adekunjo/judge-checker@v0.7.1`. The PyPI package name is unchanged.
+
 ## [0.7.1] - 2027-01-01
 
 ### Fixed
