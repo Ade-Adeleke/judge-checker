@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A nominal judge reply naming a label that contains another label, such as "partially correct"
+  when "correct" is also a label, is now read as the longer label. Before, it was rejected as
+  naming several labels. Contributed by @Nafay-0.
+
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

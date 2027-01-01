@@ -219,6 +219,8 @@ error, never a guess.
   "Score - 1" is 1, since the dash there separates; "- 1" and "Score-1" could be either and are
   rejected. On other scales a minus sign is ignored.
 - Nominal: exactly one of `labels`, matched as a whole word, case-insensitively.
+  When one label is inside a longer one, the longer one is read ("partially correct" with
+  the labels "correct" and "partially correct").
 - Pairwise: a capital A or B standing alone (so the article "a" is not a vote), a line that is
   only a, b or tie, or the words tie, tied or draw.
 - A verdict line that names more than one verdict, or has a negator ("not", "no", "never", "cannot",
