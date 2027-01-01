@@ -507,7 +507,8 @@ reply is asked again once, so up to two calls per verdict).
   are ignored: pass/fail (or a line that is only yes/no, true/false or 1/0) for binary, the one
   whole number left after rubric text such as "1-5" or "/5" for ordinal (inside
   `levels: [1, 5]`; with a minus sign if the levels start below 0), one of `labels: [...]` for
-  nominal, a capital A or B, or tie/draw, for pairwise. A verdict line that names both verdicts,
+  nominal (the longer one when it contains another, as in "partially correct" and "correct"),
+  a capital A or B, or tie/draw, for pairwise. A verdict line that names both verdicts,
   negates one ("this is not a pass") or gives a range as the score ("Overall: 3-4") is not
   guessed: the judge is asked once more, then the run stops with an error naming the item.
   A reply cut off at `max_tokens` is treated the same way, even if it already names a verdict.

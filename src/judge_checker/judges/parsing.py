@@ -186,6 +186,17 @@ def _nominal(text: str, labels: Sequence[str] | None) -> str:
         ]
         if not hits:
             continue
+        # A label inside a longer one ("correct" in "partially correct") is part of that label.
+        hits = [
+            (label, match)
+            for label, match in hits
+            if not any(
+                other.start() <= match.start()
+                and match.end() <= other.end()
+                and (other.start(), other.end()) != (match.start(), match.end())
+                for _, other in hits
+            )
+        ]
         names = sorted({label for label, _ in hits}, key=list(labels).index)
         if len(names) > 1:
             raise ReplyError(
