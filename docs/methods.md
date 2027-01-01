@@ -231,6 +231,8 @@ error, never a guess.
   PASS" is still rejected, because "No" may itself be the answer.
 - With `parse:` the first capture group of a case-insensitive regex search of the whole reply
   is read by the same rules.
+- A reply cut off at `max_tokens` (`finish_reason` is `length`) is rejected, even if it already
+  names a verdict.
 - An empty or rejected reply is asked once more (both calls count toward `--max-calls`); a
   second failure stops the run with an error naming the item and run and quoting the reply.
   The full reply is kept in `Verdict.raw`.
