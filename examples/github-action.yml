@@ -99,6 +99,6 @@ jobs:
 #    the fork.
 #
 # Without a uv project, or if your project supports Python below 3.11:
-# 1. Replace "uv sync --locked --only-dev" with: uv tool install "judge-checker==0.7.0"
-#    (or "judge-checker[llm]==0.7.0"). This pins judge-checker, but not the packages it uses.
+# 1. Replace "uv sync --locked --only-dev" with: uv tool install "judge-checker==0.7.1"
+#    (or "judge-checker[llm]==0.7.1"). This pins judge-checker, but not the packages it uses.
 # 2. Remove "uv run --no-sync" from the "Validate the judge" step.

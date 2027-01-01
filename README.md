@@ -230,7 +230,7 @@ One step checks the judge on every pull request:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Ade-Adeleke/judge-checker@v0.7.0
+- uses: Ade-Adeleke/judge-checker@v0.7.1
   with:
     labels: labels.jsonl
     verdicts: verdicts.jsonl
@@ -255,7 +255,7 @@ Later steps can read the outputs `kappa`, `card-dir` and `exit-code`. A live jud
 the step's `env`, from a repository secret:
 
 ```yaml
-- uses: Ade-Adeleke/judge-checker@v0.7.0
+- uses: Ade-Adeleke/judge-checker@v0.7.1
   if: ${{ !github.event.pull_request.head.repo.fork }}  # forks get no secrets
   with:
     labels: labels.jsonl
@@ -779,12 +779,15 @@ Thank you to everyone who has contributed:
 [@c990china](https://github.com/c990china),
 [@davidcelekli](https://github.com/davidcelekli),
 [@Djekia](https://github.com/Djekia),
+[@fanxing1936](https://github.com/fanxing1936),
 [@gvdnikhil](https://github.com/gvdnikhil),
 [@k48561276-a11y](https://github.com/k48561276-a11y),
 [@labudoge](https://github.com/labudoge),
 [@Lazarus-coder](https://github.com/Lazarus-coder),
+[@Nafay-0](https://github.com/Nafay-0),
 [@NANA-YMS](https://github.com/NANA-YMS),
-[@tahaakkbar](https://github.com/tahaakkbar) and
+[@tahaakkbar](https://github.com/tahaakkbar),
+[@tundelayi](https://github.com/tundelayi) and
 [@ysfce](https://github.com/ysfce).
 
 ## Licence
