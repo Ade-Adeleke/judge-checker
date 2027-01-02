@@ -39,7 +39,12 @@ from judge_checker.probes import (
     SelfPreferenceProbe,
 )
 from judge_checker.probes.gates import probe_gates
-from judge_checker.stats.agreement import BinaryAgreement, _is_int, binary_agreement
+from judge_checker.stats.agreement import (
+    BinaryAgreement,
+    _check_options,
+    _is_int,
+    binary_agreement,
+)
 from judge_checker.stats.categorical import (
     CategoricalAgreement,
     categorical_agreement,
@@ -604,6 +609,42 @@ def _live_scale(
     return scale
 
 
+def _check_live_arguments(
+    labels: str | os.PathLike[str],
+    label_set: LabelSet,
+    *,
+    annotator: str | None,
+    combine: Literal["majority", "unanimous"],
+    min_labels: int,
+    ci: float,
+    bootstrap: int | None,
+    seed: int,
+    max_calls: int | None,
+    fail_under_kappa: float | None,
+) -> None:
+    """Check the arguments ``validate`` would reject, before the judge is called.
+
+    A live run spends judge calls first and only then hands the verdicts to
+    :func:`validate`, so without this a typo in one of these arguments is found
+    after every item has been scored (and, with a paid model, paid for).
+    """
+    combine_labels(np.empty((0, 1)), rule=combine, min_labels=min_labels)  # as in validate
+    _check_options(ci, 0 if bootstrap is None else bootstrap, seed)
+    if annotator is not None and annotator not in label_set.annotators:
+        raise InputError(
+            f"annotator {annotator!r} not found in {Path(labels).name}; "
+            f"available: {', '.join(label_set.annotators)}"
+        )
+    if fail_under_kappa is not None and not (-1.0 <= fail_under_kappa <= 1.0):
+        raise InputError(
+            f"fail_under_kappa={fail_under_kappa!r} is not a kappa value; use a number from -1 to 1"
+        )
+    if max_calls is not None and (
+        isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 0
+    ):
+        raise InputError(f"max_calls={max_calls!r} must be a whole number of 0 or more, or None")
+
+
 def _load_live_labels(
     labels: str | os.PathLike[str], scale: Literal["binary", "ordinal", "nominal", "pairwise"]
 ) -> LabelSet:
@@ -781,6 +822,20 @@ def estimate(
         target_half_width=target_half_width,
     )
     label_set = _load_live_labels(labels, scale)
+    _check_live_arguments(
+        labels,
+        label_set,
+        annotator=annotator,
+        combine=combine,
+        min_labels=min_labels,
+        ci=ci,
+        bootstrap=bootstrap,
+        seed=seed,
+        max_calls=max_calls,
+        fail_under_kappa=fail_under_kappa,
+    )
+    if test is not None and not 0.0 <= min_youden < 1.0:
+        raise InputError(f"min_youden={min_youden!r} must be at least 0 and below 1")
     test_items = load_items(test) if test is not None else None
     card, _, _ = _live_run(
         labels,
@@ -926,6 +981,7 @@ def probe(
     if fail_over_bias is not None and (
         isinstance(fail_over_bias, bool)
         or not isinstance(fail_over_bias, int | float)
+        or not math.isfinite(fail_over_bias)
         or fail_over_bias < 0
     ):
         raise InputError(f"fail_over_bias={fail_over_bias!r} must be a number of 0 or more")
@@ -937,6 +993,18 @@ def probe(
             "model, such as generator"
         )
     label_set = _load_live_labels(labels, scale)
+    _check_live_arguments(
+        labels,
+        label_set,
+        annotator=annotator,
+        combine=combine,
+        min_labels=min_labels,
+        ci=ci,
+        bootstrap=bootstrap,
+        seed=seed,
+        max_calls=max_calls,
+        fail_under_kappa=fail_under_kappa,
+    )
     items = list(label_set.items)
     resolved = _resolve_probes(
         probes,
