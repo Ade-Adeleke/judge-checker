@@ -203,3 +203,23 @@ def test_empty_generator_field_even_with_default_probes(field: str) -> None:
     with pytest.raises(InputError, match="generator_field=.* must name the column"):
         probe(BINARY, verbose_judge(calls), generator_field=field, cache=None)
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bootstrap": 50},
+        {"annotator": "nope"},
+        {"combine": "bogus"},
+        {"min_labels": 0},
+        {"fail_under_kappa": 2.0},
+        {"max_calls": -1},
+        {"fail_over_bias": float("nan")},
+        {"fail_over_bias": float("inf")},
+    ],
+)
+def test_bad_arguments_before_any_call(kwargs: dict[str, Any]) -> None:
+    calls: list[str] = []
+    with pytest.raises(InputError):
+        probe(BINARY, verbose_judge(calls), probes=["length"], cache=None, **kwargs)  # type: ignore[arg-type]
+    assert calls == []
