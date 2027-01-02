@@ -257,8 +257,8 @@ def read_records(path: str | os.PathLike[str]) -> list[tuple[int, dict[str, Any]
     Raises
     ------
     InputError
-        For a missing file, unsupported suffix, undecodable or malformed content, or a
-        file with no rows.
+        For a missing file, unsupported suffix, undecodable or malformed content, a key
+        given twice in one JSON object, or a file with no rows.
 
     Examples
     --------
@@ -294,15 +294,29 @@ def _read_records(
     return records
 
 
+def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object, refusing a key given twice instead of keeping the last value."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(key)
+        obj[key] = value
+    return obj
+
+
 def _read_jsonl(text: str, name: str) -> list[tuple[int, dict[str, Any]]]:
     out: list[tuple[int, dict[str, Any]]] = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
             continue
         try:
-            obj = json.loads(line)
+            obj = json.loads(line, object_pairs_hook=_object_without_duplicates)
         except json.JSONDecodeError as exc:
             raise InputError(f"{name} line {number}: invalid JSON ({exc.msg})") from exc
+        except ValueError as exc:  # a repeated key, from _object_without_duplicates
+            raise InputError(
+                f"{name} line {number}: duplicate key {exc.args[0]!r}; give each key once"
+            ) from exc
         if not isinstance(obj, dict):
             raise InputError(f"{name} line {number}: expected a JSON object per line")
         try:
