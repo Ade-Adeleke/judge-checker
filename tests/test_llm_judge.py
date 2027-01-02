@@ -302,3 +302,35 @@ def test_nominal_labels_with_leading_or_trailing_hyphens_are_accepted() -> None:
     assert judge.labels == ["A", "A-", "B+", "B"]
     signed = make(prompt="Score {{output}}", kind="nominal", labels=["-1", "0", "1"])
     assert signed.labels == ["-1", "0", "1"]
+
+
+@pytest.mark.parametrize(
+    ("options", "match"),
+    [
+        # A bare string used to become one label per character: 'c', 'a', 't'.
+        ({"kind": "nominal", "labels": "cat"}, "labels must be a list of text labels"),
+        ({"kind": "nominal", "labels": ["cat", 1]}, "labels must be a list of text labels"),
+        ({"kind": "ordinal", "levels": (5, 1)}, "levels must be \\(min, max\\) whole numbers"),
+        ({"kind": "ordinal", "levels": (1.5, 5)}, "levels must be \\(min, max\\) whole numbers"),
+        ({"seed": "x"}, "seed must be a whole number of 0 or more"),
+        ({"seed": -1}, "seed must be a whole number of 0 or more"),
+        ({"max_tokens": 64.5}, "max_tokens must be a whole number"),
+        ({"num_retries": -1}, "num_retries must be a whole number of 0 or more"),
+        ({"temperature": float("inf")}, "temperature must be 0 or more"),
+        ({"timeout": float("inf")}, "timeout must be more than 0 seconds"),
+    ],
+)
+def test_settings_the_yaml_loader_refuses_are_refused_here(
+    options: dict[str, Any], match: str
+) -> None:
+    # Building a judge in Python skipped checks load_judge() makes, so these
+    # were accepted and only failed (or silently misbehaved) on the first call.
+    with pytest.raises(InputError, match=match):
+        make(**options)
+
+
+def test_labels_and_levels_as_lists_still_work() -> None:
+    judge = make(kind="nominal", labels=["cat", "dog"])
+    assert judge.labels == ["cat", "dog"]
+    ordinal = make(kind="ordinal", levels=[1, 5])
+    assert ordinal.levels == (1, 5)
