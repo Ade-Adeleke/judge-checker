@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections.abc import Callable, Sequence
@@ -155,9 +156,12 @@ class LLMJudge:
     ------
     InputError
         For settings that cannot work: an unknown kind or placeholder, ``levels`` or
-        ``labels`` on a kind that does not use them, labels that differ only in case, spaces
-        or hyphens, a ``temperature`` below 0, a ``timeout`` of 0 or less, ``max_tokens``
-        below 1, or an unset ``api_key_env``.
+        ``labels`` on a kind that does not use them, ``levels`` that are not a (min, max)
+        pair of whole numbers, ``labels`` that are not a list of text labels, labels that
+        differ only in case, spaces or hyphens, a ``temperature`` below 0 or not finite, a
+        ``timeout`` of 0 or less or not finite, ``max_tokens`` not a whole number of 1 or
+        more, a ``seed`` or ``num_retries`` that is not a whole number of 0 or more, or an
+        unset ``api_key_env``.
 
     Examples
     --------
@@ -213,6 +217,35 @@ class LLMJudge:
             raise InputError(f"levels only applies to ordinal judges, not {kind}; remove it")
         if labels and kind != "nominal":
             raise InputError(f"labels only applies to nominal judges, not {kind}; remove it")
+        # The same checks the YAML loader makes, so a judge built in Python is
+        # refused here rather than misbehaving on the first call: labels="cat"
+        # used to become the three labels 'c', 'a' and 't'.
+        if levels is not None and not (
+            isinstance(levels, tuple | list)
+            and len(levels) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in levels)
+            and levels[0] < levels[1]
+        ):
+            raise InputError(
+                f"levels must be (min, max) whole numbers such as (1, 5), got {levels!r}"
+            )
+        if labels is not None and (
+            isinstance(labels, str | bytes)
+            or not isinstance(labels, Sequence)
+            or not labels
+            or not all(isinstance(v, str) for v in labels)
+        ):
+            raise InputError(
+                f"labels must be a list of text labels such as ['cat', 'dog'], got {labels!r}"
+            )
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
+            raise InputError(f"seed must be a whole number of 0 or more, got {seed!r}")
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int):
+            raise InputError(f"max_tokens must be a whole number, got {max_tokens!r}")
+        if isinstance(num_retries, bool) or not isinstance(num_retries, int) or num_retries < 0:
+            raise InputError(
+                f"num_retries must be a whole number of 0 or more, got {num_retries!r}"
+            )
         if labels:
             _check_nominal_labels(labels)
         _check_range(temperature, "temperature", "must be 0 or more", lambda v: v >= 0)
@@ -229,7 +262,7 @@ class LLMJudge:
         self.model = model
         self.prompt = prompt
         self.kind = kind
-        self.levels = levels
+        self.levels: tuple[int, int] | None = (levels[0], levels[1]) if levels is not None else None
         self.labels = list(labels) if labels else None
         self.parse = parse
         self.temperature = temperature
@@ -329,7 +362,12 @@ class LLMJudge:
 
 
 def _check_range(value: Any, name: str, rule: str, ok: Callable[[float], bool]) -> None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not ok(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+        or not ok(value)
+    ):
         raise InputError(f"{name} {rule}, got {value!r}")
 
 
