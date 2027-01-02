@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSONL row that gives the same key twice, such as
+  `{"id": "a", "human_label": "pass", "human_label": "fail"}`, is now refused with an error
+  naming the file, line and key. Before, the last value silently won, so the label read was
+  the second one. CSV headers and YAML judge files already refused duplicates this way.
+  Contributed by @ryoaonetsuki.
+
 ### Changed
 
 - The repository is now `moshood-adekunjo/judge-checker`, because the owner's GitHub username changed.
