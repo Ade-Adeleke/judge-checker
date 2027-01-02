@@ -195,3 +195,31 @@ def test_stop_in_the_test_run_reports_the_whole_cap(tmp_path: Path) -> None:
         estimate(LABELS, Replay(), test, cache=cache, max_calls=cap)
     assert f"stopped after {cap} judge calls (max_calls={cap})" in str(cached.value)
     assert f"{cap} verdicts so far are saved" in str(cached.value)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bootstrap": 50},
+        {"seed": -1},
+        {"annotator": "nope"},
+        {"combine": "bogus"},
+        {"min_labels": 0},
+        {"fail_under_kappa": 2.0},
+        {"max_calls": -1},
+    ],
+)
+def test_bad_arguments_before_any_call(kwargs: dict[str, Any]) -> None:
+    # A typo in one of these used to be found by validate() only after the judge
+    # had scored (and, with a paid model, been paid for) every item.
+    judge = Replay()
+    with pytest.raises(InputError):
+        estimate(LABELS, judge, cache=None, **kwargs)  # type: ignore[arg-type]
+    assert judge.calls == 0
+
+
+def test_bad_min_youden_before_any_call(tmp_path: Path) -> None:
+    judge = Replay()
+    with pytest.raises(InputError, match="min_youden"):
+        estimate(LABELS, judge, test_items_file(tmp_path), cache=None, min_youden=1.5)
+    assert judge.calls == 0
